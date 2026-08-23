@@ -1,0 +1,18 @@
+# Architecture
+
+- `WeaWMCore/GridGeometry` calculates shared rounded boundaries, validates arbitrary rectangular cell sets, applies padding, and converts AppKit/Accessibility coordinates.
+- `GestureMachine` explicitly tracks physical modifiers, activation, selection sets, cancellation, swallowing, and commit timing.
+- `ConfigurationParser/Manager` provides dependency-free TOML-subset parsing, validation, first-run creation, and atomic reload.
+- `WindowStateStore` keeps independent in-memory undo and focus-size frames keyed by PID plus live AX object identity.
+- `KeyboardTap` uses a session event tap to observe side-specific flags and swallow key events only during active gestures.
+- `AccessibilityProvider/AXWindow` captures the focused movable window, sets size then position, reads the actual frame back, and isolates AX failures.
+- `OverlayController` and `HUDController` use nonactivating, mouse-transparent AppKit panels.
+- `AppController` coordinates effects, menu status, display selection, placement, focus size, undo, and `SMAppService`.
+
+Event flow is: flags complete chord → capture AX window → resolve intersecting screen → show overlay → collect a mathematical set → wait until every activation modifier is released → validate/calculate → set AX size and position → read and compare with a 1.5-point tolerance → dismiss.
+
+AppKit screen frames use a bottom-left Y axis; Accessibility frames use a global top-left Y axis. Conversion is isolated in `GridGeometry` using the primary screen top and tested for screens above, below, and left. The supplied `NSScreen.visibleFrame` excludes menu bar and Dock.
+
+Grid dimensions and rectangle validation are generic, so a quarter grid can be introduced by configuration rather than rewriting geometry. Input operations are conceptual, allowing future monitor-navigation commands. Monitor and Space movement are deliberately absent.
+
+AX objects can invalidate, applications may reject properties, and dialogs may be nonmovable/nonresizable. WeaWM reports these without crashing and does not fight immediate system/application constraints. Window identity and history are process-local and deliberately not persisted.

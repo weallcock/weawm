@@ -1,0 +1,16 @@
+import Foundation
+
+public struct WindowID: Hashable, Sendable { public let pid: Int32; public let token: UInt; public init(pid: Int32, token: UInt) { self.pid = pid; self.token = token } }
+public struct FocusState: Equatable, Sendable { public let restoreFrame: WMRect; public let displayID: UInt32; public init(restoreFrame: WMRect, displayID: UInt32) { self.restoreFrame = restoreFrame; self.displayID = displayID } }
+
+public struct WindowStateStore: Sendable {
+    private var undo: [WindowID: WMRect] = [:]
+    private var focus: [WindowID: FocusState] = [:]
+    public init() {}
+    public mutating func recordPlacement(for id: WindowID, previous: WMRect) { undo[id] = previous; focus[id] = nil }
+    public func undoFrame(for id: WindowID) -> WMRect? { undo[id] }
+    public mutating func beginFocus(for id: WindowID, frame: WMRect, displayID: UInt32) { if focus[id] == nil { focus[id] = .init(restoreFrame: frame, displayID: displayID) } }
+    public mutating func takeFocusRestore(for id: WindowID) -> FocusState? { focus.removeValue(forKey: id) }
+    public func focusState(for id: WindowID) -> FocusState? { focus[id] }
+    public mutating func remove(_ id: WindowID) { undo[id] = nil; focus[id] = nil }
+}

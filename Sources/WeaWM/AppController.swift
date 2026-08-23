@@ -1,0 +1,129 @@
+import AppKit
+import ServiceManagement
+import OSLog
+import WeaWMCore
+
+@MainActor
+final class AppController: NSObject, NSApplicationDelegate {
+    private let logger = Logger(subsystem: "com.allcock.WeaWM", category: "application")
+    private let keyboard = KeyboardTap(), overlay = OverlayController(), hud = HUDController()
+    private var configManager: ConfigurationManager!; private var machine: GestureMachine!; private var states = WindowStateStore()
+    private var target: AXWindow?; private var targetScreen: NSScreen?; private var statusItem: NSStatusItem!; private var permissionTimer: Timer?
+    private var overlayEnabled = true
+    private var onboardingShown = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        do { configManager = try ConfigurationManager(url: Self.configURL); apply(configManager.active) }
+        catch { hud.show("Invalid configuration: \(error)"); configManager = ConfigurationManager(url: Self.configURL, fallback: .default); apply(.default) }
+        buildMenu(); keyboard.handler = { [weak self] event in MainActor.assumeIsolated { self?.handle(event) ?? false } }
+        if AccessibilityProvider.trusted { _ = keyboard.start() } else { showOnboarding() }
+        permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in Task { @MainActor in self?.refreshPermission() } }
+    }
+    private static var configURL: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/WeaWM/config.toml") }
+    private func apply(_ config: AppConfiguration) { overlayEnabled = config.overlayEnabled; hud.enabled = config.hudEnabled; machine = GestureMachine(halfChord: config.halfModifiers, thirdsChord: config.thirdsModifiers, cancel: config.cancelKey, keypad: config.keypad, compact: config.compact) }
+    private func refreshPermission() { if AccessibilityProvider.trusted { _ = keyboard.start() } else { keyboard.stop() }; rebuildMenu() }
+
+    private func handle(_ event: GestureEvent) -> Bool {
+        let effects = machine.handle(event); var swallow = false
+        for effect in effects {
+            switch effect {
+            case .captureWindow:
+                do { target = try AccessibilityProvider.focusedWindow(); targetScreen = screen(for: try target!.frame()) }
+                catch { logger.error("Focused-window capture failed: \(String(describing: error), privacy: .public)"); target = nil; hud.show("No movable window is focused. Select a window and try again.") }
+            case .showOverlay(let mode):
+                guard let target, let screen = targetScreen else { machine.abort(); continue }
+                _ = target
+                if overlayEnabled { overlay.show(on: screen, mode: mode, keypad: configManager.active.keypad, compact: configManager.active.compact, cancelLabel: configManager.active.cancelKey.rawValue) }
+            case .updateSelection(let cells, let valid): overlay.update(cells, valid: valid)
+            case .cancelOverlay: overlay.cancel()
+            case .commit(let mode, let selected): commit(mode: mode, selected: selected)
+            case .dismissOverlay: overlay.dismiss(); target = nil; targetScreen = nil
+            case .swallow: swallow = true
+            case .noOp: break
+            }
+        }
+        return swallow || (machine.active != nil && { if case .flags = event { return false }; return true }())
+    }
+    private func commit(mode: LayoutMode, selected: Set<LayoutOperation>) {
+        guard let window = target, let screen = targetScreen else { hud.show("Window reference is no longer available."); return }
+        if mode == .half {
+            guard selected.count == 1, let operation = selected.first else { hud.show("Half mode accepts one operation at a time."); return }
+            execute(operation, window: window, screen: screen, mode: mode); return
+        }
+        let digits = Set(selected.compactMap { if case .cell(let d) = $0 { return d }; return nil })
+        guard selected.count == digits.count, GridGeometry.isFilledRectangle(Set(digits.compactMap(GridCell.keypad)), columns: 3, rows: 3) else { hud.show("Selection must form one filled rectangle."); return }
+        place(cells: Set(digits.compactMap(GridCell.keypad)), divisions: 3, window: window, screen: screen)
+    }
+    private func execute(_ operation: LayoutOperation, window: AXWindow, screen: NSScreen, mode: LayoutMode) {
+        switch operation {
+        case .undo:
+            guard let frame = states.undoFrame(for: window.id) else { hud.show("Nothing to undo for this window."); return }; apply(frame, to: window)
+        case .focusSize: toggleFocus(window, screen: screen)
+        case .cell(let digit):
+            guard let c = GridCell.keypad(digit) else { return }
+            // Half-mode keypad positions use a 2×2 bounding range; edge centers denote full spans.
+            let columns: ClosedRange<Int> = c.column == 1 ? 0...1 : (c.column == 0 ? 0...0 : 1...1)
+            let rows: ClosedRange<Int> = c.row == 1 ? 0...1 : (c.row == 0 ? 0...0 : 1...1)
+            let cells = Set(rows.flatMap { y in columns.map { GridCell(column: $0, row: y) } }); place(cells: cells, divisions: 2, window: window, screen: screen)
+        }
+    }
+    private func place(cells: Set<GridCell>, divisions: Int, window: AXWindow, screen: NSScreen) {
+        do { let old = try window.frame(), axCells = GridGeometry.flippedRows(cells, rows: divisions), desired = try GridGeometry.region(in: axVisibleFrame(screen), columns: divisions, rows: divisions, cells: axCells, padding: configManager.active.padding); try applyChecked(desired, to: window, anchor: anchor(for: axCells, divisions: divisions)); states.recordPlacement(for: window.id, previous: old) }
+        catch GeometryError.paddingTooLarge { hud.show("Padding is too large for the selected region.") }
+        catch { report(error) }
+    }
+    private func toggleFocus(_ window: AXWindow, screen: NSScreen) {
+        if let saved = states.takeFocusRestore(for: window.id) {
+            let displays = NSScreen.screens.map { axVisibleFrame($0) }
+            if displays.contains(where: { $0.cgRect.contains(saved.restoreFrame.cgRect) }) { apply(saved.restoreFrame, to: window) }
+            else if let current = targetScreen { apply(GridGeometry.constrained(saved.restoreFrame, to: axVisibleFrame(current)), to: window); hud.show("Original display geometry is unavailable; the restored frame was constrained to the current display.") }
+            return
+        }
+        do { let old = try window.frame(), desired = try axVisibleFrame(screen).inset(configManager.active.padding); try applyChecked(desired, to: window); states.beginFocus(for: window.id, frame: old, displayID: UInt32(screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 ?? 0)) } catch { report(error) }
+    }
+    private func apply(_ frame: WMRect, to window: AXWindow) { do { try applyChecked(frame, to: window) } catch { report(error) } }
+    private func applyChecked(_ desired: WMRect, to window: AXWindow, anchor: CGPoint = .zero) throws { let actual = try window.setFrame(desired, anchor: anchor); if abs(actual.minX-desired.minX)>1.5 || abs(actual.minY-desired.minY)>1.5 || abs(actual.size.width-desired.size.width)>1.5 || abs(actual.size.height-desired.size.height)>1.5 { hud.show("Window constrained by the application’s size limits.") } }
+    private func anchor(for cells: Set<GridCell>, divisions: Int) -> CGPoint {
+        guard let minColumn = cells.map(\.column).min(), let maxColumn = cells.map(\.column).max(),
+              let minRow = cells.map(\.row).min(), let maxRow = cells.map(\.row).max() else { return .zero }
+        func value(minimum: Int, maximum: Int) -> Double {
+            if minimum == 0, maximum < divisions - 1 { return 0 }
+            if minimum > 0, maximum == divisions - 1 { return 1 }
+            return 0.5
+        }
+        return CGPoint(x: value(minimum: minColumn, maximum: maxColumn), y: value(minimum: minRow, maximum: maxRow))
+    }
+    private func report(_ error: Error) { switch error { case WindowError.notResizable: hud.show("This window cannot be resized."); case WindowError.notMovable: hud.show("This window cannot be moved."); default: hud.show("Window reference is no longer available.") } }
+    private func screen(for axFrame: WMRect) -> NSScreen? { NSScreen.screens.first { axVisibleFrame($0).cgRect.intersects(axFrame.cgRect) } ?? NSScreen.main }
+    private func axVisibleFrame(_ screen: NSScreen) -> WMRect { GridGeometry.appKitToAccessibility(WMRect(screen.visibleFrame), primaryScreenTop: Double(NSScreen.screens.first?.frame.maxY ?? 0)) }
+
+    private func buildMenu() { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength); statusItem.button?.title = "⌗"; rebuildMenu() }
+    private func rebuildMenu() {
+        guard statusItem != nil else { return }; let menu = NSMenu()
+        let status = NSMenuItem(title: "Accessibility: \(AccessibilityProvider.trusted ? "Granted" : "Required")", action: #selector(recheck), keyEquivalent: ""); status.target = self; menu.addItem(status); menu.addItem(.separator())
+        add("Open Configuration", #selector(openConfig), to: menu); add("Reload Configuration", #selector(reloadConfig), to: menu)
+        let overlayItem = NSMenuItem(title: "Show Overlay", action: #selector(toggleOverlay), keyEquivalent: ""); overlayItem.state = overlayEnabled ? .on : .off; overlayItem.target = self; menu.addItem(overlayItem)
+        let login = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: ""); login.state = SMAppService.mainApp.status == .enabled ? .on : .off; login.target = self; menu.addItem(login)
+        add("Open Documentation", #selector(openDocs), to: menu); menu.addItem(.separator()); add("Quit WeaWM", #selector(quit), to: menu); statusItem.menu = menu
+    }
+    private func add(_ title: String, _ action: Selector, to menu: NSMenu) { let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item) }
+    @objc private func recheck() { if AccessibilityProvider.trusted { if keyboard.start() { hud.show("Accessibility permission is available.") } } else { showOnboarding(force: true) }; rebuildMenu() }
+    @objc private func openConfig() { NSWorkspace.shared.open(Self.configURL) }
+    @objc private func reloadConfig() { do { apply(try configManager.reload()); hud.show("Configuration reloaded.") } catch { hud.show("Configuration reload failed: \(error)") }; rebuildMenu() }
+    @objc private func toggleOverlay() { overlayEnabled.toggle(); rebuildMenu() }
+    @objc private func toggleLogin() { do { if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } } catch { hud.show("Launch at Login could not be changed: \(error.localizedDescription)") }; rebuildMenu() }
+    @objc private func openDocs() { let url = Bundle.main.resourceURL?.appendingPathComponent("Documentation/README.md") ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("README.md"); NSWorkspace.shared.open(url) }
+    @objc private func quit() { NSApp.terminate(nil) }
+    private func showOnboarding(force: Bool = false) {
+        guard force || !onboardingShown else { return }; onboardingShown = true
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert(); alert.messageText = "WeaWM needs Accessibility permission"
+        alert.informativeText = "WeaWM uses Accessibility only to read, move, and resize the focused window. Enable it in System Settings → Privacy & Security → Accessibility, then use the menu status to recheck."
+        alert.addButton(withTitle: "Open System Settings"); alert.addButton(withTitle: "Later")
+        if alert.runModal() == .alertFirstButtonReturn {
+            AccessibilityProvider.prompt()
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
+        }
+    }
+}
