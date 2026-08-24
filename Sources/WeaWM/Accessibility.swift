@@ -8,7 +8,12 @@ enum WindowError: Error { case noWindow, notMovable, notResizable, invalid, time
 final class AXWindow {
     let element: AXUIElement
     let id: WindowID
-    init(element: AXUIElement, pid: pid_t) { self.element = element; self.id = WindowID(pid: pid, token: UInt(bitPattern: Unmanaged.passUnretained(element).toOpaque())) }
+    init(element: AXUIElement, pid: pid_t) {
+        self.element = element
+        // AX may return a new wrapper on each query. CFHash follows AXUIElement's
+        // semantic equality, unlike the wrapper address, so state survives gestures.
+        self.id = WindowID(pid: pid, token: CFHash(element))
+    }
     private func value<T>(_ attribute: String, as: T.Type) throws -> T {
         var result: CFTypeRef?; let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &result)
         guard error == .success, let typed = result as? T else { throw WindowError.invalid }; return typed
