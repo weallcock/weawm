@@ -27,10 +27,14 @@ final class AXWindow {
         guard AXValueGetValue(p, .cgPoint, &point), AXValueGetValue(s, .cgSize, &size) else { throw WindowError.invalid }
         return WMRect(x: point.x, y: point.y, width: size.width, height: size.height)
     }
-    func setFrame(_ frame: WMRect, anchor: CGPoint = .zero) throws -> WMRect {
+    func setFrame(_ frame: WMRect, anchor: CGPoint = .zero, order: FrameMutationOrder = .sizeThenPosition) throws -> WMRect {
         let old = try self.frame(); var size = CGSize(width: frame.size.width, height: frame.size.height)
         guard isSettable(kAXSizeAttribute) else { throw WindowError.notResizable }
         guard isSettable(kAXPositionAttribute) else { throw WindowError.notMovable }
+        if order == .positionThenSize {
+            var initialPoint = CGPoint(x: frame.minX, y: frame.minY)
+            guard let pv = AXValueCreate(.cgPoint, &initialPoint), AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pv) == .success else { throw WindowError.notMovable }
+        }
         guard let sv = AXValueCreate(.cgSize, &size), AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sv) == .success else { try? restore(old); throw WindowError.notResizable }
         let constrained = try self.frame()
         var point = CGPoint(

@@ -3,6 +3,16 @@ import Foundation
 public struct WindowID: Hashable, Sendable { public let pid: Int32; public let token: UInt; public init(pid: Int32, token: UInt) { self.pid = pid; self.token = token } }
 public struct FocusState: Equatable, Sendable { public let restoreFrame: WMRect; public let displayID: UInt32; public init(restoreFrame: WMRect, displayID: UInt32) { self.restoreFrame = restoreFrame; self.displayID = displayID } }
 public enum FocusAction: Equatable, Sendable { case expand, restore(FocusState) }
+public enum FrameMutationOrder: Equatable, Sendable { case positionThenSize, sizeThenPosition }
+
+public enum FocusFramePolicy {
+    public static func mutationOrder(for action: FocusAction) -> FrameMutationOrder {
+        switch action {
+        case .expand: return .positionThenSize
+        case .restore: return .sizeThenPosition
+        }
+    }
+}
 
 public struct WindowStateStore: Sendable {
     private var undo: [WindowID: WMRect] = [:]

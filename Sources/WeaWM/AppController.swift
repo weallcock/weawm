@@ -75,7 +75,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             if displays.contains(where: { $0.cgRect.contains(saved.restoreFrame.cgRect) }) { restoreFocusFrame(saved.restoreFrame, to: window) }
             else if let current = targetScreen { apply(GridGeometry.constrained(saved.restoreFrame, to: axVisibleFrame(current)), to: window); hud.show("Original display geometry is unavailable; the restored frame was constrained to the current display.") }
         case .expand:
-            do { try applyChecked(axVisibleFrame(screen).inset(configManager.active.padding), to: window) }
+            do { try applyChecked(axVisibleFrame(screen).inset(configManager.active.padding), to: window, order: FocusFramePolicy.mutationOrder(for: .expand)) }
             catch { _ = states.takeFocusRestore(for: window.id); report(error) }
         }
     }
@@ -88,8 +88,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         } catch { report(error) }
     }
     private func apply(_ frame: WMRect, to window: AXWindow) { do { try applyChecked(frame, to: window) } catch { report(error) } }
-    @discardableResult private func applyChecked(_ desired: WMRect, to window: AXWindow, anchor: CGPoint = .zero, reportConstraint: Bool = true) throws -> Bool {
-        let actual = try window.setFrame(desired, anchor: anchor)
+    @discardableResult private func applyChecked(_ desired: WMRect, to window: AXWindow, anchor: CGPoint = .zero, reportConstraint: Bool = true, order: FrameMutationOrder = .sizeThenPosition) throws -> Bool {
+        let actual = try window.setFrame(desired, anchor: anchor, order: order)
         let matches = abs(actual.minX-desired.minX) <= 1.5 && abs(actual.minY-desired.minY) <= 1.5 && abs(actual.size.width-desired.size.width) <= 1.5 && abs(actual.size.height-desired.size.height) <= 1.5
         if !matches {
             logger.info("Window frame constrained; desired=(\(desired.minX),\(desired.minY),\(desired.size.width),\(desired.size.height)) actual=(\(actual.minX),\(actual.minY),\(actual.size.width),\(actual.size.height))")

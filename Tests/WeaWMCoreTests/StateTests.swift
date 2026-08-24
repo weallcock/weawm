@@ -11,9 +11,11 @@ final class StateTests: XCTestCase {
             guard case .placement(let cells) = HalfMode.resolve([.cell(digit)]) else { return XCTFail("Expected corner \(digit)") }
             let corner = try GridGeometry.region(in: usable, columns: 2, rows: 2, cells: GridGeometry.flippedRows(cells, rows: 2), padding: 2)
             var state = WindowStateStore()
-            XCTAssertEqual(state.toggleFocus(for: id, currentFrame: corner, displayID: 1), .expand)
+            let expand = state.toggleFocus(for: id, currentFrame: corner, displayID: 1)
+            XCTAssertEqual(expand, .expand); XCTAssertEqual(FocusFramePolicy.mutationOrder(for: expand), .positionThenSize)
             XCTAssertEqual(focused, WMRect(x: -998, y: 102, width: 1196, height: 796))
-            XCTAssertEqual(state.toggleFocus(for: id, currentFrame: focused, displayID: 1), .restore(.init(restoreFrame: corner, displayID: 1)))
+            let restore = state.toggleFocus(for: id, currentFrame: focused, displayID: 1)
+            XCTAssertEqual(restore, .restore(.init(restoreFrame: corner, displayID: 1))); XCTAssertEqual(FocusFramePolicy.mutationOrder(for: restore), .sizeThenPosition)
             XCTAssertNil(state.focusState(for: id))
         }
     }
