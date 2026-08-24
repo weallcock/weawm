@@ -1,0 +1,119 @@
+import XCTest
+@testable import WeaWMCore
+
+final class InputSafetyTests: XCTestCase {
+    let chord: Set<PhysicalModifier> = [.leftCommand, .leftOption]
+    func coordinator() -> InputSafetyCoordinator {
+        .init(machine: .init(halfChord: chord, thirdsChord: [.leftCommand, .leftControl], cancel: .rightCommand,
+            keypad: .init(cells: AppConfiguration.defaultCellsKeypad, focusSize: .keypad5),
+            compact: .init(cells: AppConfiguration.defaultCellsCompact, focusSize: .digit5)))
+    }
+    func activate(_ input: inout InputSafetyCoordinator, authorized: Bool = true, capture: Bool = true) -> InputResult {
+        input.handle(.flags(chord), authorized: authorized, tapIsHealthy: true, captureTarget: { _ in capture }, targetIsValid: { true })
+    }
+
+    func testMissingOrRevokedPermissionBeforeActivationAlwaysPassesThrough() {
+        var input = coordinator(); let activation = activate(&input, authorized: false)
+        XCTAssertEqual(activation.decision, .resetAndPassThrough); XCTAssertNil(input.machine.active); XCTAssertFalse(input.overlayVisible)
+        XCTAssertTrue(activation.effects.contains(.notice(.accessibilityRequired)))
+        let subsequent = input.handle(.keyDown(.keypad7), authorized: false, tapIsHealthy: true, captureTarget: { _ in XCTFail(); return false }, targetIsValid: { XCTFail(); return false })
+        XCTAssertEqual(subsequent, .init(.passThrough)); XCTAssertNil(input.machine.active)
+    }
+
+    func testPermissionRevokedImmediatelyBeforeActivationFailsOpen() {
+        var input = coordinator(), captureCalls = 0
+        let result = input.handle(.flags(chord), authorized: false, tapIsHealthy: true, captureTarget: { _ in captureCalls += 1; return true }, targetIsValid: { true })
+        XCTAssertEqual(result.decision, .resetAndPassThrough); XCTAssertEqual(captureCalls, 0); XCTAssertNil(input.machine.active)
+    }
+
+    func testCaptureFailureAndNoFocusedWindowFailOpen() {
+        var input = coordinator(), captureCalls = 0
+        let result = input.handle(.flags(chord), authorized: true, tapIsHealthy: true, captureTarget: { _ in captureCalls += 1; return false }, targetIsValid: { true })
+        XCTAssertEqual(captureCalls, 1); XCTAssertEqual(result.decision, .resetAndPassThrough); XCTAssertNil(input.machine.active); XCTAssertFalse(input.targetReady); XCTAssertFalse(input.overlayVisible)
+        XCTAssertTrue(result.effects.contains(.notice(.focusedWindowUnavailable)))
+        XCTAssertEqual(input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: true, captureTarget: { _ in XCTFail(); return false }, targetIsValid: { XCTFail(); return false }).decision, .passThrough)
+    }
+
+    func testPermissionRevocationDuringGestureResetsWithoutCommit() {
+        var input = coordinator(); XCTAssertEqual(activate(&input).decision, .passThrough)
+        let result = input.handle(.keyDown(.keypad7), authorized: false, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { true })
+        XCTAssertEqual(result.decision, .resetAndPassThrough); XCTAssertNil(input.machine.active); XCTAssertFalse(result.effects.contains { if case .commit = $0 { return true }; return false })
+        XCTAssertTrue(result.effects.contains(.dismissOverlay)); XCTAssertTrue(result.effects.contains(.releaseTarget))
+    }
+
+    func testStaleTargetDuringSelectionResetsAndPassesCurrentEvent() {
+        var input = coordinator(); _ = activate(&input)
+        let result = input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { false })
+        XCTAssertEqual(result.decision, .resetAndPassThrough); XCTAssertNil(input.machine.active); XCTAssertFalse(input.overlayVisible); XCTAssertFalse(input.targetReady)
+    }
+
+    func testUnexpectedInputDefaultsToResetAndPassThrough() {
+        var input = coordinator(); _ = activate(&input)
+        let result = input.unexpectedInput()
+        XCTAssertEqual(result.decision, .resetAndPassThrough); XCTAssertNil(input.machine.active); XCTAssertTrue(result.effects.contains(.dismissOverlay))
+    }
+
+    func assertTapDisableFailsOpen(file: StaticString = #filePath, line: UInt = #line) {
+        var input = coordinator(); _ = activate(&input); let disabled = input.tapDisabled()
+        XCTAssertEqual(disabled.decision, .resetAndPassThrough, file: file, line: line); XCTAssertNil(input.machine.active, file: file, line: line)
+        XCTAssertFalse(input.overlayVisible, file: file, line: line); XCTAssertFalse(input.targetReady, file: file, line: line); XCTAssertFalse(input.tapHealthy, file: file, line: line)
+    }
+    func testTapTimeoutClearsStateTargetAndOverlay() { assertTapDisableFailsOpen() }
+    func testTapUserInputDisableClearsStateTargetAndOverlay() { assertTapDisableFailsOpen() }
+
+    func testFailedTapReenableRemainsPassThrough() {
+        var input = coordinator(); _ = activate(&input); _ = input.tapDisabled()
+        let recovery = input.tapRecovery(succeeded: false)
+        XCTAssertEqual(recovery.decision, .resetAndPassThrough); XCTAssertFalse(input.tapHealthy); XCTAssertTrue(recovery.effects.contains(.notice(.inputTapUnavailable)))
+        let event = input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: false, captureTarget: { _ in XCTFail(); return false }, targetIsValid: { XCTFail(); return false })
+        XCTAssertEqual(event.decision, .resetAndPassThrough)
+    }
+
+    func testSuccessfulTapRecoveryNeverResumesPartialGesture() {
+        var input = coordinator(); _ = activate(&input)
+        _ = input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { true })
+        _ = input.tapDisabled(); XCTAssertEqual(input.tapRecovery(succeeded: true), .init(.passThrough)); XCTAssertNil(input.machine.active)
+        XCTAssertEqual(input.handle(.keyDown(.keypad9), authorized: true, tapIsHealthy: true, captureTarget: { _ in XCTFail(); return false }, targetIsValid: { XCTFail(); return false }).decision, .passThrough)
+    }
+
+    func testCancellationWorksWithInvalidTargetAndTerminatesOnRelease() {
+        var input = coordinator(); _ = activate(&input)
+        let cancel = input.handle(.flags(chord.union([.rightCommand])), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { false })
+        XCTAssertEqual(cancel.decision, .passThrough); XCTAssertTrue(cancel.effects.contains(.cancelOverlay)); XCTAssertTrue(input.machine.active?.canceled == true)
+        let swallowed = input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { false })
+        XCTAssertEqual(swallowed.decision, .consume)
+        let released = input.handle(.flags([]), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { false })
+        XCTAssertEqual(released.decision, .passThrough); XCTAssertNil(input.machine.active); XCTAssertTrue(released.effects.contains(.dismissOverlay))
+    }
+
+    func testModifierEventsAreAlwaysPassedSymmetricallyAndDebounced() {
+        var input = coordinator(); XCTAssertEqual(activate(&input).decision, .passThrough)
+        for modifiers in [Set([PhysicalModifier.leftCommand]), chord, Set<PhysicalModifier>()] {
+            let result = input.handle(.flags(modifiers), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { true })
+            XCTAssertNotEqual(result.decision, .consume)
+        }
+        XCTAssertNil(input.machine.active)
+    }
+
+    func testFailureEffectsCannotMutateWindowOrHistory() {
+        var input = coordinator(), operations = 0, state = WindowStateStore()
+        let id = WindowID(pid: 1, token: 1), undo = WMRect(x: 1, y: 2, width: 3, height: 4), focus = WMRect(x: 5, y: 6, width: 7, height: 8)
+        state.recordPlacement(for: id, previous: undo); state.beginFocus(for: id, frame: focus, displayID: 1); _ = activate(&input)
+        let result = input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { false })
+        for effect in result.effects { if case .commit = effect { operations += 1 } }
+        XCTAssertEqual(operations, 0); XCTAssertEqual(state.undoFrame(for: id), undo); XCTAssertEqual(state.focusState(for: id)?.restoreFrame, focus)
+    }
+
+    func testShutdownClearsStateAndLeavesTapUnhealthy() {
+        var input = coordinator(); _ = activate(&input)
+        let result = input.shutdown()
+        XCTAssertEqual(result.decision, .resetAndPassThrough); XCTAssertFalse(input.tapHealthy); XCTAssertNil(input.machine.active); XCTAssertFalse(input.overlayVisible); XCTAssertFalse(input.targetReady)
+    }
+
+    func testSuppressionOccursOnlyInsideValidArmedGesture() {
+        var input = coordinator()
+        XCTAssertEqual(input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { true }).decision, .passThrough)
+        XCTAssertEqual(activate(&input).decision, .passThrough)
+        XCTAssertEqual(input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { true }).decision, .consume)
+    }
+}

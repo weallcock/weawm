@@ -12,11 +12,19 @@ final class StateTests: XCTestCase {
             let corner = try GridGeometry.region(in: usable, columns: 2, rows: 2, cells: GridGeometry.flippedRows(cells, rows: 2), padding: 2)
             var state = WindowStateStore()
             let expand = state.toggleFocus(for: id, currentFrame: corner, displayID: 1)
-            XCTAssertEqual(expand, .expand); XCTAssertEqual(FocusFramePolicy.mutationOrder(for: expand), .positionThenSize)
+            XCTAssertEqual(expand, .expand(.init(restoreFrame: corner, displayID: 1))); XCTAssertEqual(FocusFramePolicy.mutationOrder(for: expand), .positionThenSize)
             XCTAssertEqual(focused, WMRect(x: -998, y: 102, width: 1196, height: 796))
             let restore = state.toggleFocus(for: id, currentFrame: focused, displayID: 1)
             XCTAssertEqual(restore, .restore(.init(restoreFrame: corner, displayID: 1))); XCTAssertEqual(FocusFramePolicy.mutationOrder(for: restore), .sizeThenPosition)
             XCTAssertNil(state.focusState(for: id))
         }
+    }
+    func testPreparedFocusActionDoesNotMutateUntilCommitted() {
+        let id=WindowID(pid:7,token:8), original=WMRect(x:1,y:2,width:300,height:200); var state=WindowStateStore()
+        let expand=state.preparedFocusAction(for:id,currentFrame:original,displayID:3); XCTAssertNil(state.focusState(for:id))
+        state.commitFocusAction(expand,for:id); XCTAssertEqual(state.focusState(for:id)?.restoreFrame,original)
+        let restore=state.preparedFocusAction(for:id,currentFrame:WMRect(x:0,y:0,width:900,height:700),displayID:3); XCTAssertEqual(state.focusState(for:id)?.restoreFrame,original)
+        XCTAssertEqual(restore,.restore(.init(restoreFrame:original,displayID:3)))
+        state.commitFocusAction(restore,for:id); XCTAssertNil(state.focusState(for:id))
     }
 }

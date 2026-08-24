@@ -18,6 +18,10 @@ Record macOS version, WeaWM commit/signing identity, keyboard, display arrangeme
 - In half mode, verify diagonals, every three-corner set, focus plus a corner, and all four corners leave the frame and history unchanged. Confirm all four corners specifically instruct using `5`; an unrecognized-only gesture should be silent.
 - Confirm the half overlay is a 2×2 `7 9 / 1 3` grid, joins adjacent selections visually, marks invalid selections, shows pending Focus / Restore outside the grid, never activates, ignores clicks, preserves focus, and disappears on release. Confirm the thirds overlay remains unchanged. Disable overlay and HUD separately.
 - Confirm menu status while Accessibility is granted, denied, and revoked while running; dismiss onboarding, recheck without restart, and ensure prompts do not loop intrusively.
+- With a mouse-accessible recovery path available, confirm an unapproved build never shows the overlay or consumes the activation event or later typing. Revoke Accessibility while idle and while an overlay is visible; input must pass through, the overlay must disappear, and no window/history/focus state may change.
+- Confirm Right Command cancels even after the target window closes, active nonmodifier keys remain swallowed only until every activation modifier is released, and all modifier press/release events reach the focused application.
+- Observe timeout/user-input tap-disable recovery when naturally available: partial selection must be discarded, the overlay and target cleared, and input passed through. Do not deliberately overload or disable the tap if doing so risks losing the available recovery path.
+- While a gesture is visible, use the mouse to open the menu-bar item and quit. Confirm teardown removes the overlay and event tap and normal typing remains available.
 - Reload valid and invalid TOML; confirm success/error HUD and last-good config retention. Exercise duplicate, missing, unknown, negative-padding, and generic-Command conflict cases.
 - Enable/disable Launch at Login explicitly, log out/in, and inspect System Settings. Verify installation never enables it.
 

@@ -64,12 +64,12 @@ public struct KeyMapping: Equatable, Sendable {
 
 public enum GestureEvent: Equatable, Sendable { case flags(Set<PhysicalModifier>), keyDown(PhysicalKey), keyUp(PhysicalKey) }
 public enum GestureEffect: Equatable, Sendable {
-    case captureWindow(LayoutMode), showOverlay(LayoutMode), updateSelection(Set<Int>, SelectionStatus), cancelOverlay
+    case requestActivation(LayoutMode), updateSelection(Set<Int>, SelectionStatus), cancelOverlay
     case commit(LayoutMode, Set<LayoutOperation>), dismissOverlay, swallow, noOp
 }
 
 public struct GestureMachine: Sendable {
-    public struct Active: Sendable { var mode: LayoutMode; var chord: Set<PhysicalModifier>; var selected: Set<LayoutOperation> = []; var canceled = false }
+    public struct Active: Sendable { public var mode: LayoutMode; var chord: Set<PhysicalModifier>; public var selected: Set<LayoutOperation> = []; public var canceled = false }
     public private(set) var held: Set<PhysicalModifier> = []
     public private(set) var active: Active?
     public var halfChord: Set<PhysicalModifier>; public var thirdsChord: Set<PhysicalModifier>; public var cancel: PhysicalKey
@@ -77,7 +77,13 @@ public struct GestureMachine: Sendable {
     public init(halfChord: Set<PhysicalModifier>, thirdsChord: Set<PhysicalModifier>, cancel: PhysicalKey, keypad: KeyMapping, compact: KeyMapping) {
         self.halfChord = halfChord; self.thirdsChord = thirdsChord; self.cancel = cancel; self.keypad = keypad; self.compact = compact
     }
-    public mutating func abort() { active = nil }
+    public mutating func arm(_ mode: LayoutMode) -> Bool {
+        let chord = mode == .half ? halfChord : thirdsChord
+        guard active == nil, chord.isSubset(of: held) else { return false }
+        active = .init(mode: mode, chord: chord); return true
+    }
+    public mutating func reset() { active = nil; held = [] }
+    public mutating func abort() { reset() }
     public mutating func handle(_ event: GestureEvent) -> [GestureEffect] {
         switch event {
         case .flags(let modifiers):
@@ -94,7 +100,7 @@ public struct GestureMachine: Sendable {
                 return []
             }
             let mode: LayoutMode? = halfChord.isSubset(of: held) ? .half : (thirdsChord.isSubset(of: held) ? .thirds : nil)
-            if let mode { active = .init(mode: mode, chord: mode == .half ? halfChord : thirdsChord); return [.captureWindow(mode), .showOverlay(mode)] }
+            if let mode { return [.requestActivation(mode)] }
             return []
         case .keyDown(let key):
             guard var current = active else { return [] }

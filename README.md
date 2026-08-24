@@ -6,6 +6,8 @@ WeaWM is a lightweight native macOS menu-bar window manager. It treats the keypa
 
 Hold the activation chord, press one or more mapped keys, then release **all** activation modifiers to commit. The target window is captured before the overlay appears and cannot change during the gesture. Unrecognized nonmodifier keys are consumed while the overlay is visible. Right Command cancels.
 
+Global input handling is fail-open. WeaWM checks current Accessibility authorization, event-tap health, and a movable focused target before arming a gesture; the activation modifier event itself always passes through. If permission, the target, the event tap, or internal gesture handling becomes uncertain, WeaWM abandons the gesture, removes its overlay, releases the target, and passes keyboard input through. Modifier events are never suppressed. If macOS disables the event tap, partial gesture state is discarded before a safe re-enable is attempted.
+
 Default half mode is Left Command + Left Option. Its corner keys are sticky and form a conceptual 2×2 grid:
 
 ```text

@@ -4,14 +4,14 @@ import XCTest
 final class GestureTests: XCTestCase {
     func machine() -> GestureMachine { .init(halfChord:[.leftCommand,.leftOption],thirdsChord:[.leftCommand,.leftControl],cancel:.rightCommand,keypad:.init(cells:AppConfiguration.defaultCellsKeypad,focusSize:.keypad5),compact:.init(cells:AppConfiguration.defaultCellsCompact,focusSize:.digit5)) }
     func halfGesture(_ keys: [PhysicalKey]) -> [GestureEffect] {
-        var machine = machine(); _ = machine.handle(.flags([.leftCommand, .leftOption]))
+        var machine = machine(); _ = machine.handle(.flags([.leftCommand, .leftOption])); XCTAssertTrue(machine.arm(.half))
         for key in keys { _ = machine.handle(.keyDown(key)) }
         return machine.handle(.flags([]))
     }
-    func testPhysicalActivationAndOverlay() { var m=machine(); XCTAssertTrue(m.handle(.flags([.rightCommand,.leftOption])).isEmpty); XCTAssertEqual(m.handle(.flags([.leftCommand,.leftOption])),[.captureWindow(.half),.showOverlay(.half)]) }
-    func testCommitOnlyAfterEveryChordModifierReleased() { var m=machine(); _=m.handle(.flags([.leftCommand,.leftControl])); _=m.handle(.keyDown(.keypad7)); XCTAssertTrue(m.handle(.flags([.leftCommand])).isEmpty); XCTAssertTrue(m.handle(.flags([.leftCommand,.leftControl])).isEmpty); XCTAssertEqual(m.handle(.flags([])),[.commit(.thirds,[.cell(7)]),.dismissOverlay]) }
-    func testEmptySilentAndCancel() { var m=machine(); _=m.handle(.flags([.leftCommand,.leftOption])); XCTAssertEqual(m.handle(.flags([])),[.dismissOverlay]); _=m.handle(.flags([.leftCommand,.leftOption])); XCTAssertEqual(m.handle(.flags([.leftCommand,.leftOption,.rightCommand])),[.cancelOverlay]); XCTAssertEqual(m.handle(.keyDown(.digit2)),[.swallow]); XCTAssertEqual(m.handle(.flags([])),[.dismissOverlay]) }
-    func testKeysSwallowedAndSetsIdempotent() { var m=machine(); _=m.handle(.flags([.leftCommand,.leftControl])); XCTAssertEqual(m.handle(.keyDown(.escape)),[.swallow]); _=m.handle(.keyDown(.keypad7)); _=m.handle(.keyDown(.keypad7)); XCTAssertEqual(m.active?.selected,[.cell(7)]) }
+    func testPhysicalActivationRequestsButDoesNotArm() { var m=machine(); XCTAssertTrue(m.handle(.flags([.rightCommand,.leftOption])).isEmpty); XCTAssertEqual(m.handle(.flags([.leftCommand,.leftOption])),[.requestActivation(.half)]); XCTAssertNil(m.active); XCTAssertTrue(m.arm(.half)) }
+    func testCommitOnlyAfterEveryChordModifierReleased() { var m=machine(); _=m.handle(.flags([.leftCommand,.leftControl])); XCTAssertTrue(m.arm(.thirds)); _=m.handle(.keyDown(.keypad7)); XCTAssertTrue(m.handle(.flags([.leftCommand])).isEmpty); XCTAssertTrue(m.handle(.flags([.leftCommand,.leftControl])).isEmpty); XCTAssertEqual(m.handle(.flags([])),[.commit(.thirds,[.cell(7)]),.dismissOverlay]) }
+    func testEmptySilentAndCancel() { var m=machine(); _=m.handle(.flags([.leftCommand,.leftOption])); XCTAssertTrue(m.arm(.half)); XCTAssertEqual(m.handle(.flags([])),[.dismissOverlay]); _=m.handle(.flags([.leftCommand,.leftOption])); XCTAssertTrue(m.arm(.half)); XCTAssertEqual(m.handle(.flags([.leftCommand,.leftOption,.rightCommand])),[.cancelOverlay]); XCTAssertEqual(m.handle(.keyDown(.digit2)),[.swallow]); XCTAssertEqual(m.handle(.flags([])),[.dismissOverlay]) }
+    func testKeysSwallowedAndSetsIdempotent() { var m=machine(); _=m.handle(.flags([.leftCommand,.leftControl])); XCTAssertTrue(m.arm(.thirds)); XCTAssertEqual(m.handle(.keyDown(.escape)),[.swallow]); _=m.handle(.keyDown(.keypad7)); _=m.handle(.keyDown(.keypad7)); XCTAssertEqual(m.active?.selected,[.cell(7)]) }
     func testHalfPairsAreStickyOrderIndependentSets() {
         let pairs: [(PhysicalKey, PhysicalKey, Set<LayoutOperation>)] = [
             (.keypad7, .keypad9, [.cell(7), .cell(9)]), (.keypad1, .keypad3, [.cell(1), .cell(3)]),
@@ -25,7 +25,7 @@ final class GestureTests: XCTestCase {
     }
     func testHalfRecognizesOnlyCornersAndFocusSize() {
         for key in [PhysicalKey.keypad2, .keypad4, .keypad6, .keypad8] {
-            var machine = machine(); _ = machine.handle(.flags([.leftCommand, .leftOption]))
+            var machine = machine(); _ = machine.handle(.flags([.leftCommand, .leftOption])); XCTAssertTrue(machine.arm(.half))
             XCTAssertEqual(machine.handle(.keyDown(key)), [.swallow])
             XCTAssertTrue(machine.active?.selected.isEmpty == true)
             XCTAssertEqual(machine.handle(.flags([])), [.dismissOverlay])
@@ -33,7 +33,7 @@ final class GestureTests: XCTestCase {
         XCTAssertEqual(halfGesture([.keypad5]), [.commit(.half, [.focusSize]), .dismissOverlay])
     }
     func testThirdsStickyBehaviorIsUnchanged() {
-        var machine = machine(); _ = machine.handle(.flags([.leftCommand, .leftControl]))
+        var machine = machine(); _ = machine.handle(.flags([.leftCommand, .leftControl])); XCTAssertTrue(machine.arm(.thirds))
         XCTAssertEqual(machine.handle(.keyDown(.keypad7)), [.updateSelection([7], .valid), .swallow])
         XCTAssertEqual(machine.handle(.keyDown(.keypad8)), [.updateSelection([7, 8], .valid), .swallow])
         XCTAssertEqual(machine.handle(.flags([])), [.commit(.thirds, [.cell(7), .cell(8)]), .dismissOverlay])

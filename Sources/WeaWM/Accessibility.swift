@@ -17,6 +17,7 @@ final class AXWindow {
         guard error == .success, let typed = result as? T else { throw WindowError.invalid }; return typed
     }
     func bool(_ attribute: String) -> Bool { (try? value(attribute, as: NSNumber.self).boolValue) ?? false }
+    func isValid() -> Bool { !bool(kAXMinimizedAttribute) && isSettable(kAXPositionAttribute) && (try? frame()) != nil }
     func isSettable(_ attribute: String) -> Bool {
         var result = DarwinBoolean(false)
         return AXUIElementIsAttributeSettable(element, attribute as CFString, &result) == .success && result.boolValue

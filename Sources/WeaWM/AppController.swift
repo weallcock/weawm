@@ -7,7 +7,7 @@ import WeaWMCore
 final class AppController: NSObject, NSApplicationDelegate {
     private let logger = Logger(subsystem: "com.allcock.WeaWM", category: "application")
     private let keyboard = KeyboardTap(), overlay = OverlayController(), hud = HUDController()
-    private var configManager: ConfigurationManager!; private var machine: GestureMachine!; private var states = WindowStateStore()
+    private var configManager: ConfigurationManager!; private var input: InputSafetyCoordinator!; private var states = WindowStateStore()
     private var target: AXWindow?; private var targetScreen: NSScreen?; private var statusItem: NSStatusItem!; private var permissionTimer: Timer?
     private var overlayEnabled = true
     private var onboardingShown = false
@@ -16,35 +16,63 @@ final class AppController: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         do { configManager = try ConfigurationManager(url: Self.configURL); apply(configManager.active) }
         catch { hud.show("Invalid configuration: \(error)"); configManager = ConfigurationManager(url: Self.configURL, fallback: .default); apply(.default) }
-        buildMenu(); keyboard.handler = { [weak self] event in MainActor.assumeIsolated { self?.handle(event) ?? false } }
-        if AccessibilityProvider.trusted { _ = keyboard.start() } else { showOnboarding() }
+        buildMenu()
+        keyboard.handler = { [weak self] event in MainActor.assumeIsolated { self?.handle(event) ?? .passThrough } }
+        keyboard.canReenable = { AccessibilityProvider.trusted }
+        keyboard.resetHandler = { [weak self] _ in MainActor.assumeIsolated { self?.handleTapDisabled() } }
+        keyboard.recoveryHandler = { [weak self] succeeded in MainActor.assumeIsolated { self?.handleTapRecovery(succeeded) } }
+        if AccessibilityProvider.trusted { if !keyboard.start() { hud.show("Keyboard monitoring is unavailable; input will pass through.") } } else { showOnboarding() }
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in Task { @MainActor in self?.refreshPermission() } }
     }
     private static var configURL: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/WeaWM/config.toml") }
-    private func apply(_ config: AppConfiguration) { overlayEnabled = config.overlayEnabled; hud.enabled = config.hudEnabled; machine = GestureMachine(halfChord: config.halfModifiers, thirdsChord: config.thirdsModifiers, cancel: config.cancelKey, keypad: config.keypad, compact: config.compact) }
-    private func refreshPermission() { if AccessibilityProvider.trusted { _ = keyboard.start() } else { keyboard.stop() }; rebuildMenu() }
+    private func apply(_ config: AppConfiguration) {
+        if input != nil { apply(input.shutdown()) }
+        overlayEnabled = config.overlayEnabled; hud.enabled = config.hudEnabled
+        input = InputSafetyCoordinator(machine: GestureMachine(halfChord: config.halfModifiers, thirdsChord: config.thirdsModifiers, cancel: config.cancelKey, keypad: config.keypad, compact: config.compact))
+    }
+    private func refreshPermission() {
+        if AccessibilityProvider.trusted {
+            if !keyboard.isHealthy, !keyboard.start() { hud.show("Keyboard monitoring is unavailable; input will pass through.") }
+        } else {
+            if keyboard.isHealthy || input.machine.active != nil { apply(input.tapDisabled()); hud.show("Accessibility permission is required; keyboard input is passing through.") }
+            keyboard.stop()
+        }
+        rebuildMenu()
+    }
 
-    private func handle(_ event: GestureEvent) -> Bool {
-        let effects = machine.handle(event); var swallow = false
-        for effect in effects {
+    private func handle(_ event: GestureEvent) -> InputDecision {
+        var next = input!
+        let result = next.handle(event, authorized: AccessibilityProvider.trusted, tapIsHealthy: keyboard.isHealthy, captureTarget: { [weak self] _ in self?.captureTarget() == true }, targetIsValid: { [weak self] in self?.target?.isValid() == true })
+        input = next; apply(result)
+        return result.decision
+    }
+    private func captureTarget() -> Bool {
+        do { target = try AccessibilityProvider.focusedWindow(); targetScreen = screen(for: try target!.frame()); return targetScreen != nil }
+        catch { logger.error("Focused-window capture failed: \(String(describing: error), privacy: .public)"); target = nil; targetScreen = nil; return false }
+    }
+    private func apply(_ result: InputResult) {
+        for effect in result.effects {
             switch effect {
-            case .captureWindow:
-                do { target = try AccessibilityProvider.focusedWindow(); targetScreen = screen(for: try target!.frame()) }
-                catch { logger.error("Focused-window capture failed: \(String(describing: error), privacy: .public)"); target = nil; hud.show("No movable window is focused. Select a window and try again.") }
             case .showOverlay(let mode):
-                guard let target, let screen = targetScreen else { machine.abort(); continue }
+                guard let target, let screen = targetScreen else { abandonInput(); continue }
                 _ = target
                 if overlayEnabled { overlay.show(on: screen, mode: mode, keypad: configManager.active.keypad, compact: configManager.active.compact, cancelLabel: configManager.active.cancelKey.rawValue) }
             case .updateSelection(let cells, let status): overlay.update(cells, status: status)
             case .cancelOverlay: overlay.cancel()
-            case .commit(let mode, let selected): commit(mode: mode, selected: selected)
-            case .dismissOverlay: overlay.dismiss(); target = nil; targetScreen = nil
-            case .swallow: swallow = true
-            case .noOp: break
+            case .commit(let mode, let selected):
+                guard AccessibilityProvider.trusted, target?.isValid() == true else { abandonInput(); continue }
+                commit(mode: mode, selected: selected)
+            case .dismissOverlay: overlay.dismiss()
+            case .releaseTarget: target = nil; targetScreen = nil
+            case .notice(.accessibilityRequired): hud.show("Accessibility permission is required; keyboard input is passing through.")
+            case .notice(.focusedWindowUnavailable): hud.show("No movable window is focused. Select a window and try again.")
+            case .notice(.inputTapUnavailable): hud.show("Keyboard monitoring is unavailable; input will pass through.")
             }
         }
-        return swallow || (machine.active != nil && { if case .flags = event { return false }; return true }())
     }
+    private func handleTapDisabled() { apply(input.tapDisabled()) }
+    private func handleTapRecovery(_ succeeded: Bool) { apply(input.tapRecovery(succeeded: succeeded)) }
+    private func abandonInput() { apply(input.unexpectedInput()) }
     private func commit(mode: LayoutMode, selected: Set<LayoutOperation>) {
         guard let window = target, let screen = targetScreen else { hud.show("Window reference is no longer available."); return }
         if mode == .half {
@@ -69,23 +97,25 @@ final class AppController: NSObject, NSApplicationDelegate {
         let displayID = UInt32(screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 ?? 0)
         let current: WMRect
         do { current = try window.frame() } catch { report(error); return }
-        switch states.toggleFocus(for: window.id, currentFrame: current, displayID: displayID) {
+        let action = states.preparedFocusAction(for: window.id, currentFrame: current, displayID: displayID)
+        switch action {
         case .restore(let saved):
-            let displays = NSScreen.screens.map { axVisibleFrame($0) }
-            if displays.contains(where: { $0.cgRect.contains(saved.restoreFrame.cgRect) }) { restoreFocusFrame(saved.restoreFrame, to: window) }
-            else if let current = targetScreen { apply(GridGeometry.constrained(saved.restoreFrame, to: axVisibleFrame(current)), to: window); hud.show("Original display geometry is unavailable; the restored frame was constrained to the current display.") }
+            do {
+                let displays = NSScreen.screens.map { axVisibleFrame($0) }
+                if displays.contains(where: { $0.cgRect.contains(saved.restoreFrame.cgRect) }) { try restoreFocusFrame(saved.restoreFrame, to: window) }
+                else if let current = targetScreen { try applyChecked(GridGeometry.constrained(saved.restoreFrame, to: axVisibleFrame(current)), to: window); hud.show("Original display geometry is unavailable; the restored frame was constrained to the current display.") }
+                states.commitFocusAction(action, for: window.id)
+            } catch { report(error) }
         case .expand:
-            do { try applyChecked(axVisibleFrame(screen).inset(configManager.active.padding), to: window, order: FocusFramePolicy.mutationOrder(for: .expand)) }
-            catch { _ = states.takeFocusRestore(for: window.id); report(error) }
+            do { try applyChecked(axVisibleFrame(screen).inset(configManager.active.padding), to: window, order: FocusFramePolicy.mutationOrder(for: action)); states.commitFocusAction(action, for: window.id) }
+            catch { report(error) }
         }
     }
-    private func restoreFocusFrame(_ frame: WMRect, to window: AXWindow) {
-        do {
-            // Some applications constrain the intermediate resize while the window is
-            // still at its focused position. Reapplying the known-good saved frame
-            // after the first reposition lets AX settle before reporting a failure.
-            if try !applyChecked(frame, to: window, reportConstraint: false) { _ = try applyChecked(frame, to: window) }
-        } catch { report(error) }
+    private func restoreFocusFrame(_ frame: WMRect, to window: AXWindow) throws {
+        // Some applications constrain the intermediate resize while the window is
+        // still at its focused position. Reapplying the known-good saved frame
+        // after the first reposition lets AX settle before reporting a failure.
+        if try !applyChecked(frame, to: window, reportConstraint: false) { _ = try applyChecked(frame, to: window) }
     }
     private func apply(_ frame: WMRect, to window: AXWindow) { do { try applyChecked(frame, to: window) } catch { report(error) } }
     @discardableResult private func applyChecked(_ desired: WMRect, to window: AXWindow, anchor: CGPoint = .zero, reportConstraint: Bool = true, order: FrameMutationOrder = .sizeThenPosition) throws -> Bool {
@@ -128,6 +158,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     @objc private func toggleLogin() { do { if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } } catch { hud.show("Launch at Login could not be changed: \(error.localizedDescription)") }; rebuildMenu() }
     @objc private func openDocs() { let url = Bundle.main.resourceURL?.appendingPathComponent("Documentation/README.md") ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("README.md"); NSWorkspace.shared.open(url) }
     @objc private func quit() { NSApp.terminate(nil) }
+    func applicationWillTerminate(_ notification: Notification) { permissionTimer?.invalidate(); if input != nil { apply(input.shutdown()) }; keyboard.stop() }
     private func showOnboarding(force: Bool = false) {
         guard force || !onboardingShown else { return }; onboardingShown = true
         NSApp.activate(ignoringOtherApps: true)

@@ -2,20 +2,39 @@ import AppKit
 import WeaWMCore
 
 final class KeyboardTap {
-    var handler: ((GestureEvent) -> Bool)?
+    enum DisableReason { case timeout, userInput, unexpectedEvent }
+    var handler: ((GestureEvent) -> InputDecision)?
+    var resetHandler: ((DisableReason) -> Void)?
+    var recoveryHandler: ((Bool) -> Void)?
+    var canReenable: (() -> Bool)?
     private var tap: CFMachPort?; private var source: CFRunLoopSource?
+    var isHealthy: Bool { guard let tap else { return false }; return CGEvent.tapIsEnabled(tap: tap) }
     func start() -> Bool {
-        if tap != nil { return true }
+        if isHealthy { return true }
+        stop()
         let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
         tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: CGEventMask(mask), callback: { _, type, event, context in
             guard let context else { return Unmanaged.passUnretained(event) }; let owner = Unmanaged<KeyboardTap>.fromOpaque(context).takeUnretainedValue()
-            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { if let tap = owner.tap { CGEvent.tapEnable(tap: tap, enable: true) }; return Unmanaged.passUnretained(event) }
-            guard let translated = owner.translate(type, event) else { return Unmanaged.passUnretained(event) }
-            return owner.handler?(translated) == true ? nil : Unmanaged.passUnretained(event)
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                owner.recover(from: type == .tapDisabledByTimeout ? .timeout : .userInput)
+                return Unmanaged.passUnretained(event)
+            }
+            guard let translated = owner.translate(type, event) else { owner.resetHandler?(.unexpectedEvent); return Unmanaged.passUnretained(event) }
+            let decision = owner.handler?(translated) ?? .passThrough
+            return decision == .consume ? nil : Unmanaged.passUnretained(event)
         }, userInfo: Unmanaged.passUnretained(self).toOpaque())
-        guard let tap else { return false }; source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0); CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes); CGEvent.tapEnable(tap: tap, enable: true); return true
+        guard let tap else { return false }; source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0); CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes); CGEvent.tapEnable(tap: tap, enable: true)
+        guard CGEvent.tapIsEnabled(tap: tap) else { stop(); return false }
+        return true
     }
-    func stop() { if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }; tap = nil; source = nil }
+    func stop() { if let tap { CGEvent.tapEnable(tap: tap, enable: false) }; if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }; if let tap { CFMachPortInvalidate(tap) }; tap = nil; source = nil }
+    deinit { stop() }
+    private func recover(from reason: DisableReason) {
+        resetHandler?(reason)
+        guard canReenable?() == true, let tap else { recoveryHandler?(false); return }
+        CGEvent.tapEnable(tap: tap, enable: true)
+        recoveryHandler?(CGEvent.tapIsEnabled(tap: tap))
+    }
     private func translate(_ type: CGEventType, _ event: CGEvent) -> GestureEvent? {
         if type == .flagsChanged { return .flags(Self.physicalModifiers(event)) }
         guard let key = Self.key(code: CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))) else { return type == .keyDown ? .keyDown(.escape) : .keyUp(.escape) }
