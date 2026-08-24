@@ -1,7 +1,7 @@
 # Architecture
 
 - `WeaWMCore/GridGeometry` calculates shared rounded boundaries, validates arbitrary rectangular cell sets, applies padding, and converts AppKit/Accessibility coordinates.
-- `GestureMachine` explicitly tracks physical modifiers, activation, selection sets, cancellation, swallowing, and commit timing.
+- `GestureMachine` explicitly tracks physical modifiers, activation, sticky selection sets, cancellation, swallowing, and commit timing. `HalfMode` applies the deliberate 2×2 supported-selection policy separately from generic rectangle validation.
 - `ConfigurationParser/Manager` provides dependency-free TOML-subset parsing, validation, first-run creation, and atomic reload.
 - `WindowStateStore` keeps independent in-memory undo and focus-size frames keyed by PID plus live AX object identity.
 - `KeyboardTap` uses a session event tap to observe side-specific flags and swallow key events only during active gestures.
@@ -9,7 +9,7 @@
 - `OverlayController` and `HUDController` use nonactivating, mouse-transparent AppKit panels.
 - `AppController` coordinates effects, menu status, display selection, placement, focus size, undo, and `SMAppService`.
 
-Event flow is: flags complete chord → capture AX window → resolve intersecting screen → show overlay → collect a mathematical set → wait until every activation modifier is released → validate/calculate → set AX size and position → read and compare with a 1.5-point tolerance → dismiss.
+Event flow is: flags complete chord → capture AX window → resolve intersecting screen → show the mode-specific overlay → collect a mathematical set → wait until every activation modifier is released → validate/calculate → set AX size and position → read and compare with a 1.5-point tolerance → dismiss.
 
 AppKit screen frames use a bottom-left Y axis; Accessibility frames use a global top-left Y axis. Conversion is isolated in `GridGeometry` using the primary screen top and tested for screens above, below, and left. The supplied `NSScreen.visibleFrame` excludes menu bar and Dock.
 

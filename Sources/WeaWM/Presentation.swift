@@ -2,19 +2,34 @@ import AppKit
 import WeaWMCore
 
 final class OverlayView: NSView {
-    var mode: LayoutMode = .thirds; var selected: Set<Int> = []; var valid = true; var canceled = false; var labels: [Int: String] = [:]; var cancelLabel = "rightCommand"
+    var mode: LayoutMode = .thirds; var selected: Set<Int> = []; var status: SelectionStatus = .valid; var canceled = false; var labels: [Int: String] = [:]; var focusLabel = "5  Focus / Restore"; var cancelLabel = "rightCommand"
     override func draw(_ dirtyRect: NSRect) {
         NSColor.black.withAlphaComponent(0.64).setFill(); bounds.fill()
-        let columns = 3, rows = 3
-        for digit in 1...9 {
-            guard let cell = GridCell.keypad(digit) else { continue }
-            let rect = NSRect(x: CGFloat(cell.column) * bounds.width / CGFloat(columns), y: CGFloat(cell.row) * bounds.height / CGFloat(rows), width: bounds.width / 3, height: bounds.height / 3)
-            (selected.contains(digit) ? (valid ? NSColor.systemBlue : NSColor.systemRed).withAlphaComponent(0.7) : NSColor.white.withAlphaComponent(0.08)).setFill(); rect.insetBy(dx: 2, dy: 2).fill()
+        let layout = OverlayLayout.forMode(mode), footerHeight: CGFloat = mode == .half ? 54 : 0
+        let gridBounds = NSRect(x: bounds.minX, y: bounds.minY + footerHeight, width: bounds.width, height: bounds.height - footerHeight)
+        var selectedRects: [NSRect] = []
+        for digit in layout.digits.sorted() {
+            let cell = mode == .half ? GridCell.half(digit) : GridCell.keypad(digit)
+            guard let cell else { continue }
+            let width = gridBounds.width / CGFloat(layout.columns), height = gridBounds.height / CGFloat(layout.rows)
+            let rect = NSRect(x: gridBounds.minX + CGFloat(cell.column) * width, y: gridBounds.minY + CGFloat(cell.row) * height, width: width, height: height)
+            if selected.contains(digit) { selectedRects.append(rect) }
+            (selected.contains(digit) ? (status == .invalid ? NSColor.systemRed : NSColor.systemBlue).withAlphaComponent(0.7) : NSColor.white.withAlphaComponent(0.08)).setFill(); rect.insetBy(dx: 2, dy: 2).fill()
             let text = labels[digit] ?? String(digit), attributes: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.white, .font: NSFont.boldSystemFont(ofSize: 22)]
             let size = text.size(withAttributes: attributes); text.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: attributes)
         }
+        if mode == .half, selectedRects.count > 1 {
+            let combined = selectedRects.dropFirst().reduce(selectedRects[0]) { $0.union($1) }.insetBy(dx: 3, dy: 3)
+            (status == .invalid ? NSColor.systemRed : NSColor.systemBlue).setStroke(); let path = NSBezierPath(rect: combined); path.lineWidth = 5; path.stroke()
+        }
+        if mode == .half {
+            let attributes: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 14, weight: .medium)]
+            if status == .focusSize { NSColor.systemBlue.withAlphaComponent(0.75).setFill(); NSRect(x: 10, y: 8, width: 190, height: 34).fill() }
+            focusLabel.draw(at: NSPoint(x: 16, y: 18), withAttributes: attributes)
+        }
         let status = canceled ? "Canceled — release activation modifiers" : "Cancel: \(cancelLabel)"
-        status.draw(at: NSPoint(x: 16, y: 12), withAttributes: [.foregroundColor: canceled ? NSColor.systemRed : NSColor.white, .font: NSFont.systemFont(ofSize: 14)])
+        let statusX = mode == .half ? bounds.maxX - 220 : 16
+        status.draw(at: NSPoint(x: statusX, y: 12), withAttributes: [.foregroundColor: canceled ? NSColor.systemRed : NSColor.white, .font: NSFont.systemFont(ofSize: 14)])
     }
 }
 
@@ -24,9 +39,9 @@ final class OverlayView: NSView {
         dismiss(); let panel = NSPanel(contentRect: screen.visibleFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .floating; panel.ignoresMouseEvents = true; panel.isOpaque = false; panel.backgroundColor = .clear; panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let view = OverlayView(frame: panel.contentView!.bounds); view.autoresizingMask = [.width, .height]; view.mode = mode
-        view.labels = Dictionary(uniqueKeysWithValues: (1...9).map { digit in (digit, "\(Self.label(keypad.cells[digit]!)) / \(Self.label(compact.cells[digit]!))") }); view.cancelLabel = cancelLabel; panel.contentView = view; panel.orderFrontRegardless(); window = panel
+        view.labels = Dictionary(uniqueKeysWithValues: (1...9).map { digit in (digit, "\(Self.label(keypad.cells[digit]!)) / \(Self.label(compact.cells[digit]!))") }); view.focusLabel = "\(Self.label(keypad.focusSize)) / \(Self.label(compact.focusSize))  Focus / Restore"; view.cancelLabel = cancelLabel; panel.contentView = view; panel.orderFrontRegardless(); window = panel
     }
-    func update(_ cells: Set<Int>, valid: Bool) { guard let view = window?.contentView as? OverlayView else { return }; view.selected = cells; view.valid = valid; view.needsDisplay = true }
+    func update(_ cells: Set<Int>, status: SelectionStatus) { guard let view = window?.contentView as? OverlayView else { return }; view.selected = cells; view.status = status; view.needsDisplay = true }
     func cancel() { guard let view = window?.contentView as? OverlayView else { return }; view.canceled = true; view.needsDisplay = true }
     func dismiss() { window?.orderOut(nil); window = nil }
     private static func label(_ key: PhysicalKey) -> String { key.rawValue.replacingOccurrences(of: "keypad", with: "KP ").replacingOccurrences(of: "digit", with: "") }

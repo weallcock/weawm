@@ -13,8 +13,8 @@ public struct AppConfiguration: Equatable, Sendable {
     public static let defaultCellsCompact = Dictionary(uniqueKeysWithValues: (1...9).map { ($0, PhysicalKey(rawValue: "digit\($0)")!) })
     public static let `default` = AppConfiguration(
         halfModifiers: [.leftCommand, .leftOption], thirdsModifiers: [.leftCommand, .leftControl], cancelKey: .rightCommand,
-        keypad: .init(cells: defaultCellsKeypad, undo: .keypad0, focusSize: .keypad5),
-        compact: .init(cells: defaultCellsCompact, undo: .digit0, focusSize: .digit5), padding: 2, overlayEnabled: true, hudEnabled: true)
+        keypad: .init(cells: defaultCellsKeypad, focusSize: .keypad5),
+        compact: .init(cells: defaultCellsCompact, focusSize: .digit5), padding: 2, overlayEnabled: true, hudEnabled: true)
     public static let defaultTOML = """
     # WeaWM configuration. Physical sides matter.
     padding = 2
@@ -29,7 +29,6 @@ public struct AppConfiguration: Equatable, Sendable {
     modifiers = ["leftCommand", "leftControl"]
 
     [keypad]
-    undo = "keypad0"
     focus_size = "keypad5"
     cell1 = "keypad1"
     cell2 = "keypad2"
@@ -42,7 +41,6 @@ public struct AppConfiguration: Equatable, Sendable {
     cell9 = "keypad9"
 
     [compact]
-    undo = "digit0"
     focus_size = "digit5"
     cell1 = "digit1"
     cell2 = "digit2"
@@ -92,9 +90,11 @@ public enum ConfigurationParser {
             for digit in 1...9 { cells[digit] = try key("\(name).cell\(digit)") }
             let duplicates = Dictionary(grouping: cells.values, by: { $0 }).filter { $0.value.count > 1 }
             guard duplicates.isEmpty else { throw ConfigError("Duplicate cell mapping in [\(name)].") }
-            let undo = try key("\(name).undo"), focus = try key("\(name).focus_size")
-            guard undo != focus else { throw ConfigError("Undo and focus-size keys conflict in [\(name)].") }
-            return .init(cells: cells, undo: undo, focusSize: focus)
+            let focus = try key("\(name).focus_size")
+            guard !HalfMode.corners.compactMap({ cells[$0] }).contains(focus) else {
+                throw ConfigError("Focus-size key conflicts with a half-mode corner in [\(name)].")
+            }
+            return .init(cells: cells, focusSize: focus)
         }
         let (paddingText, paddingLine) = try raw("padding"); guard let padding = Double(paddingText), padding >= 0 else { throw ConfigError("Padding must be a nonnegative number.", line: paddingLine) }
         let cancel = try key("cancel_key"), half = try modifiers("half.modifiers"), thirds = try modifiers("thirds.modifiers")

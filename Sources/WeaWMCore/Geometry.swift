@@ -62,4 +62,14 @@ public extension GridCell {
         guard (1...9).contains(digit) else { return nil }
         return .init(column: (digit - 1) % 3, row: (digit - 1) / 3)
     }
+    /// Half-mode corner geography, with row zero at the bottom.
+    static func half(_ digit: Int) -> GridCell? {
+        switch digit {
+        case 1: return .init(column: 0, row: 0)
+        case 3: return .init(column: 1, row: 0)
+        case 7: return .init(column: 0, row: 1)
+        case 9: return .init(column: 1, row: 1)
+        default: return nil
+        }
+    }
 }

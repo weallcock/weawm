@@ -35,7 +35,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 guard let target, let screen = targetScreen else { machine.abort(); continue }
                 _ = target
                 if overlayEnabled { overlay.show(on: screen, mode: mode, keypad: configManager.active.keypad, compact: configManager.active.compact, cancelLabel: configManager.active.cancelKey.rawValue) }
-            case .updateSelection(let cells, let valid): overlay.update(cells, valid: valid)
+            case .updateSelection(let cells, let status): overlay.update(cells, status: status)
             case .cancelOverlay: overlay.cancel()
             case .commit(let mode, let selected): commit(mode: mode, selected: selected)
             case .dismissOverlay: overlay.dismiss(); target = nil; targetScreen = nil
@@ -48,25 +48,17 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func commit(mode: LayoutMode, selected: Set<LayoutOperation>) {
         guard let window = target, let screen = targetScreen else { hud.show("Window reference is no longer available."); return }
         if mode == .half {
-            guard selected.count == 1, let operation = selected.first else { hud.show("Half mode accepts one operation at a time."); return }
-            execute(operation, window: window, screen: screen, mode: mode); return
+            switch HalfMode.resolve(selected) {
+            case .placement(let cells): place(cells: cells, divisions: 2, window: window, screen: screen)
+            case .focusSize: toggleFocus(window, screen: screen)
+            case .invalid(let message): hud.show(message)
+            case .empty: break
+            }
+            return
         }
         let digits = Set(selected.compactMap { if case .cell(let d) = $0 { return d }; return nil })
         guard selected.count == digits.count, GridGeometry.isFilledRectangle(Set(digits.compactMap(GridCell.keypad)), columns: 3, rows: 3) else { hud.show("Selection must form one filled rectangle."); return }
         place(cells: Set(digits.compactMap(GridCell.keypad)), divisions: 3, window: window, screen: screen)
-    }
-    private func execute(_ operation: LayoutOperation, window: AXWindow, screen: NSScreen, mode: LayoutMode) {
-        switch operation {
-        case .undo:
-            guard let frame = states.undoFrame(for: window.id) else { hud.show("Nothing to undo for this window."); return }; apply(frame, to: window)
-        case .focusSize: toggleFocus(window, screen: screen)
-        case .cell(let digit):
-            guard let c = GridCell.keypad(digit) else { return }
-            // Half-mode keypad positions use a 2×2 bounding range; edge centers denote full spans.
-            let columns: ClosedRange<Int> = c.column == 1 ? 0...1 : (c.column == 0 ? 0...0 : 1...1)
-            let rows: ClosedRange<Int> = c.row == 1 ? 0...1 : (c.row == 0 ? 0...0 : 1...1)
-            let cells = Set(rows.flatMap { y in columns.map { GridCell(column: $0, row: y) } }); place(cells: cells, divisions: 2, window: window, screen: screen)
-        }
     }
     private func place(cells: Set<GridCell>, divisions: Int, window: AXWindow, screen: NSScreen) {
         do { let old = try window.frame(), axCells = GridGeometry.flippedRows(cells, rows: divisions), desired = try GridGeometry.region(in: axVisibleFrame(screen), columns: divisions, rows: divisions, cells: axCells, padding: configManager.active.padding); try applyChecked(desired, to: window, anchor: anchor(for: axCells, divisions: divisions)); states.recordPlacement(for: window.id, previous: old) }

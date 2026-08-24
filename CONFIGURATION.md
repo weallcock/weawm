@@ -14,7 +14,6 @@ modifiers = ["leftCommand", "leftOption"]
 modifiers = ["leftCommand", "leftControl"]
 
 [keypad]
-undo = "keypad0"
 focus_size = "keypad5"
 cell1 = "keypad1"
 cell2 = "keypad2"
@@ -27,7 +26,6 @@ cell8 = "keypad8"
 cell9 = "keypad9"
 
 [compact]
-undo = "digit0"
 focus_size = "digit5"
 cell1 = "digit1"
 cell2 = "digit2"
@@ -42,9 +40,11 @@ cell9 = "digit9"
 
 Supported modifiers are `leftCommand`, `rightCommand`, `leftOption`, `rightOption`, `leftControl`, `rightControl`, `leftShift`, `rightShift`, plus generic `command`, `option`, `control`, and `shift`. Generic Command conflicts with Right Command cancellation and is rejected. Supported keys are `keypad0`…`keypad9`, `keypadEnter`, `digit0`…`digit9`, `return`, `rightCommand`, and `escape`. Keypad and number-row keys remain physically distinct.
 
+Half mode uses only the configured mappings for cells `1`, `3`, `7`, and `9`, plus `focus_size` (normally `5`). Corner selections are sticky mathematical sets: adjacent pairs form halves, while order and duplicate presses do not matter. Diagonals, three corners, all four corners, and focus size combined with a corner are invalid. Cells `2`, `4`, `6`, and `8` remain configurable because thirds mode uses them, but half mode ignores and swallows those keys. An active half gesture with no recognized selection is a silent no-op.
+
 Padding is in macOS points, applied to every edge after shared grid boundaries are calculated. Padding 2 puts adjacent managed windows 4 points apart. Negative or geometry-collapsing padding is rejected.
 
-Validation rejects unknown/missing keys, duplicate cell mappings, identical mode chords, conflicting undo/focus keys, invalid padding, and activation/cancel ambiguity. macOS offers no comprehensive registry of system-wide and application shortcuts, so external conflicts cannot all be found. While a WeaWM overlay is visible, its gesture consumes nonmodifier input and takes precedence.
+Validation rejects missing or invalid required keys, duplicate cell mappings, focus-size/corner conflicts, identical mode chords, invalid padding, and activation/cancel ambiguity. macOS offers no comprehensive registry of system-wide and application shortcuts, so external conflicts cannot all be found. While a WeaWM overlay is visible, its gesture consumes nonmodifier input and takes precedence.
 
 To customize a chord, change its physical names, for example `modifiers = ["rightControl", "rightOption"]`, save, and choose Reload Configuration.
 

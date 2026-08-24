@@ -4,7 +4,7 @@ Record macOS version, WeaWM commit/signing identity, keyboard, display arrangeme
 
 ## Applications and windows
 
-- TextEdit: all nine half choices, thirds singles/strips/rectangles, invalid `1 3` and `1 2 4`, duplicate/order independence, undo, and focus-size restore.
+- TextEdit: half-mode corner quarters; adjacent pairs `7 9`, `1 3`, `7 1`, and `9 3`; thirds singles/strips/rectangles; duplicate/order independence; and focus-size restore.
 - Terminal and Ghostty: repeat placements; exercise minimum-size constraints.
 - Finder and System Settings: ordinary windows and panes; confirm no crash on unusual AX hierarchies.
 - Fixed-size dialog/sheet/transient panel and a minimized window: expect specific nonmovable/nonresizable/no-window behavior.
@@ -14,8 +14,9 @@ Record macOS version, WeaWM commit/signing identity, keyboard, display arrangeme
 
 ## Input and UI
 
-- Physical keypad and MacBook number row: verify distinct mappings, 0 undo, 5 focus size, side-specific left activation modifiers, Right Command cancellation, modifier release/re-press behavior, and swallowed unrecognized keys.
-- Confirm overlay appears immediately, never activates, ignores clicks, shows selection validity/cancellation, and disappears on release. Disable overlay and HUD separately.
+- Physical keypad and MacBook number row: verify distinct mappings; sticky half corners; `5` focus size; ignored/swallowed half-mode `2`, `4`, `6`, and `8`; side-specific left activation modifiers; Right Command cancellation; and modifier release/re-press behavior.
+- In half mode, verify diagonals, every three-corner set, focus plus a corner, and all four corners leave the frame and history unchanged. Confirm all four corners specifically instruct using `5`; an unrecognized-only gesture should be silent.
+- Confirm the half overlay is a 2×2 `7 9 / 1 3` grid, joins adjacent selections visually, marks invalid selections, shows pending Focus / Restore outside the grid, never activates, ignores clicks, preserves focus, and disappears on release. Confirm the thirds overlay remains unchanged. Disable overlay and HUD separately.
 - Confirm menu status while Accessibility is granted, denied, and revoked while running; dismiss onboarding, recheck without restart, and ensure prompts do not loop intrusively.
 - Reload valid and invalid TOML; confirm success/error HUD and last-good config retention. Exercise duplicate, missing, unknown, negative-padding, and generic-Command conflict cases.
 - Enable/disable Launch at Login explicitly, log out/in, and inspect System Settings. Verify installation never enables it.
