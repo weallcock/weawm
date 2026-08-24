@@ -68,14 +68,30 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func toggleFocus(_ window: AXWindow, screen: NSScreen) {
         if let saved = states.takeFocusRestore(for: window.id) {
             let displays = NSScreen.screens.map { axVisibleFrame($0) }
-            if displays.contains(where: { $0.cgRect.contains(saved.restoreFrame.cgRect) }) { apply(saved.restoreFrame, to: window) }
+            if displays.contains(where: { $0.cgRect.contains(saved.restoreFrame.cgRect) }) { restoreFocusFrame(saved.restoreFrame, to: window) }
             else if let current = targetScreen { apply(GridGeometry.constrained(saved.restoreFrame, to: axVisibleFrame(current)), to: window); hud.show("Original display geometry is unavailable; the restored frame was constrained to the current display.") }
             return
         }
         do { let old = try window.frame(), desired = try axVisibleFrame(screen).inset(configManager.active.padding); try applyChecked(desired, to: window); states.beginFocus(for: window.id, frame: old, displayID: UInt32(screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 ?? 0)) } catch { report(error) }
     }
+    private func restoreFocusFrame(_ frame: WMRect, to window: AXWindow) {
+        do {
+            // Some applications constrain the intermediate resize while the window is
+            // still at its focused position. Reapplying the known-good saved frame
+            // after the first reposition lets AX settle before reporting a failure.
+            if try !applyChecked(frame, to: window, reportConstraint: false) { _ = try applyChecked(frame, to: window) }
+        } catch { report(error) }
+    }
     private func apply(_ frame: WMRect, to window: AXWindow) { do { try applyChecked(frame, to: window) } catch { report(error) } }
-    private func applyChecked(_ desired: WMRect, to window: AXWindow, anchor: CGPoint = .zero) throws { let actual = try window.setFrame(desired, anchor: anchor); if abs(actual.minX-desired.minX)>1.5 || abs(actual.minY-desired.minY)>1.5 || abs(actual.size.width-desired.size.width)>1.5 || abs(actual.size.height-desired.size.height)>1.5 { hud.show("Window constrained by the application’s size limits.") } }
+    @discardableResult private func applyChecked(_ desired: WMRect, to window: AXWindow, anchor: CGPoint = .zero, reportConstraint: Bool = true) throws -> Bool {
+        let actual = try window.setFrame(desired, anchor: anchor)
+        let matches = abs(actual.minX-desired.minX) <= 1.5 && abs(actual.minY-desired.minY) <= 1.5 && abs(actual.size.width-desired.size.width) <= 1.5 && abs(actual.size.height-desired.size.height) <= 1.5
+        if !matches {
+            logger.info("Window frame constrained; desired=(\(desired.minX),\(desired.minY),\(desired.size.width),\(desired.size.height)) actual=(\(actual.minX),\(actual.minY),\(actual.size.width),\(actual.size.height))")
+            if reportConstraint { hud.show("Window constrained by the application’s size limits.") }
+        }
+        return matches
+    }
     private func anchor(for cells: Set<GridCell>, divisions: Int) -> CGPoint {
         guard let minColumn = cells.map(\.column).min(), let maxColumn = cells.map(\.column).max(),
               let minRow = cells.map(\.row).min(), let maxRow = cells.map(\.row).max() else { return .zero }
