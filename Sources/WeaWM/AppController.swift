@@ -66,13 +66,18 @@ final class AppController: NSObject, NSApplicationDelegate {
         catch { report(error) }
     }
     private func toggleFocus(_ window: AXWindow, screen: NSScreen) {
-        if let saved = states.takeFocusRestore(for: window.id) {
+        let displayID = UInt32(screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 ?? 0)
+        let current: WMRect
+        do { current = try window.frame() } catch { report(error); return }
+        switch states.toggleFocus(for: window.id, currentFrame: current, displayID: displayID) {
+        case .restore(let saved):
             let displays = NSScreen.screens.map { axVisibleFrame($0) }
             if displays.contains(where: { $0.cgRect.contains(saved.restoreFrame.cgRect) }) { restoreFocusFrame(saved.restoreFrame, to: window) }
             else if let current = targetScreen { apply(GridGeometry.constrained(saved.restoreFrame, to: axVisibleFrame(current)), to: window); hud.show("Original display geometry is unavailable; the restored frame was constrained to the current display.") }
-            return
+        case .expand:
+            do { try applyChecked(axVisibleFrame(screen).inset(configManager.active.padding), to: window) }
+            catch { _ = states.takeFocusRestore(for: window.id); report(error) }
         }
-        do { let old = try window.frame(), desired = try axVisibleFrame(screen).inset(configManager.active.padding); try applyChecked(desired, to: window); states.beginFocus(for: window.id, frame: old, displayID: UInt32(screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 ?? 0)) } catch { report(error) }
     }
     private func restoreFocusFrame(_ frame: WMRect, to window: AXWindow) {
         do {

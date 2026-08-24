@@ -10,9 +10,7 @@ final class AXWindow {
     let id: WindowID
     init(element: AXUIElement, pid: pid_t) {
         self.element = element
-        // AX may return a new wrapper on each query. CFHash follows AXUIElement's
-        // semantic equality, unlike the wrapper address, so state survives gestures.
-        self.id = WindowID(pid: pid, token: CFHash(element))
+        self.id = WindowID(pid: pid, token: Self.windowToken(element: element, pid: pid))
     }
     private func value<T>(_ attribute: String, as: T.Type) throws -> T {
         var result: CFTypeRef?; let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &result)
@@ -46,6 +44,29 @@ final class AXWindow {
         var size = CGSize(width: frame.size.width, height: frame.size.height), point = CGPoint(x: frame.minX, y: frame.minY)
         if let sv = AXValueCreate(.cgSize, &size) { AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sv) }
         if let pv = AXValueCreate(.cgPoint, &point) { AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pv) }
+    }
+    private static func windowToken(element: AXUIElement, pid: pid_t) -> UInt {
+        var positionValue: CFTypeRef?, sizeValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionValue) == .success,
+              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeValue) == .success,
+              let positionValue, let sizeValue,
+              CFGetTypeID(positionValue) == AXValueGetTypeID(), CFGetTypeID(sizeValue) == AXValueGetTypeID() else { return CFHash(element) }
+        let positionAX = unsafeDowncast(positionValue, to: AXValue.self), sizeAX = unsafeDowncast(sizeValue, to: AXValue.self)
+        var position = CGPoint.zero, size = CGSize.zero
+        guard AXValueGetValue(positionAX, .cgPoint, &position), AXValueGetValue(sizeAX, .cgSize, &size),
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return CFHash(element) }
+        let frame = CGRect(origin: position, size: size)
+        let matches = windows.compactMap { info -> (UInt, CGFloat)? in
+            guard (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+                  (info[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  let number = info[kCGWindowNumber as String] as? NSNumber,
+                  let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+                  let candidate = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
+            let difference = abs(candidate.minX-frame.minX) + abs(candidate.minY-frame.minY) + abs(candidate.width-frame.width) + abs(candidate.height-frame.height)
+            return (number.uintValue, difference)
+        }
+        guard let match = matches.min(by: { $0.1 < $1.1 }), match.1 <= 8 else { return CFHash(element) }
+        return match.0
     }
 }
 

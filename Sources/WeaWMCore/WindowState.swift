@@ -2,6 +2,7 @@ import Foundation
 
 public struct WindowID: Hashable, Sendable { public let pid: Int32; public let token: UInt; public init(pid: Int32, token: UInt) { self.pid = pid; self.token = token } }
 public struct FocusState: Equatable, Sendable { public let restoreFrame: WMRect; public let displayID: UInt32; public init(restoreFrame: WMRect, displayID: UInt32) { self.restoreFrame = restoreFrame; self.displayID = displayID } }
+public enum FocusAction: Equatable, Sendable { case expand, restore(FocusState) }
 
 public struct WindowStateStore: Sendable {
     private var undo: [WindowID: WMRect] = [:]
@@ -11,6 +12,11 @@ public struct WindowStateStore: Sendable {
     public func undoFrame(for id: WindowID) -> WMRect? { undo[id] }
     public mutating func beginFocus(for id: WindowID, frame: WMRect, displayID: UInt32) { if focus[id] == nil { focus[id] = .init(restoreFrame: frame, displayID: displayID) } }
     public mutating func takeFocusRestore(for id: WindowID) -> FocusState? { focus.removeValue(forKey: id) }
+    public mutating func toggleFocus(for id: WindowID, currentFrame: WMRect, displayID: UInt32) -> FocusAction {
+        if let saved = focus.removeValue(forKey: id) { return .restore(saved) }
+        focus[id] = .init(restoreFrame: currentFrame, displayID: displayID)
+        return .expand
+    }
     public func focusState(for id: WindowID) -> FocusState? { focus[id] }
     public mutating func remove(_ id: WindowID) { undo[id] = nil; focus[id] = nil }
 }
