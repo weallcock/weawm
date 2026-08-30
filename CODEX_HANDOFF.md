@@ -4,12 +4,12 @@ Last updated: 2026-08-30
 
 ## Current objective
 
-Fix ordinary placement of windows moved between displays, where resizing before
-repositioning can leave the application constrained to its previous height.
+No active implementation task. Cross-display window placement is fixed and
+merged into `main`.
 
 ## Current state
 
-- Work is on `fix/cross-display-placement`.
+- The completed fix is on `main` at feature commit `29058f4`.
 - A Ghostty reproduction requested `(866,35,860,1080)` but produced
   `(866,253,860,645)`, proving the screen geometry was correct while height was
   constrained during the intermediate resize.
@@ -33,7 +33,7 @@ None recorded.
 
 ## Next step
 
-Commit and merge the completed cross-display placement fix into `main`.
+Choose the next objective and replace this section when work begins.
 
 ## Resume checklist
 
