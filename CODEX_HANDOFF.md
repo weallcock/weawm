@@ -4,12 +4,12 @@ Last updated: 2026-08-30
 
 ## Current objective
 
-Implement immediate temporary input bypass when Right Command cancels an active
-WeaWM gesture, allowing conflicting macOS shortcuts to complete normally.
+No active implementation task. Temporary input bypass for conflicting keyboard
+shortcuts is complete and merged into `main`.
 
 ## Current state
 
-- Work is on `feature/temporary-input-bypass`.
+- The completed implementation is on `main` at feature commit `4262f64`.
 - The gesture machine now has an explicit bypass state and tracks mapped and
   unmapped held keys so it rearms only after full keyboard neutrality.
 - Right Command immediately abandons the active gesture and all bypassed events
@@ -31,7 +31,7 @@ None recorded.
 
 ## Next step
 
-Commit and merge the completed temporary-input-bypass feature into `main`.
+Choose the next objective and replace this section when work begins.
 
 ## Resume checklist
 
