@@ -5,6 +5,11 @@ public struct FocusState: Equatable, Sendable { public let restoreFrame: WMRect;
 public enum FocusAction: Equatable, Sendable { case expand(FocusState), restore(FocusState) }
 public enum FrameMutationOrder: Equatable, Sendable { case positionThenSize, sizeThenPosition }
 
+public enum PlacementFramePolicy {
+    public static let mutationOrder = FrameMutationOrder.positionThenSize
+    public static let maximumAttempts = 2
+}
+
 public enum FocusFramePolicy {
     public static func mutationOrder(for action: FocusAction) -> FrameMutationOrder {
         switch action {

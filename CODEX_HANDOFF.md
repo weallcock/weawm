@@ -4,26 +4,28 @@ Last updated: 2026-08-30
 
 ## Current objective
 
-No active implementation task. Temporary input bypass for conflicting keyboard
-shortcuts is complete and merged into `main`.
+Fix ordinary placement of windows moved between displays, where resizing before
+repositioning can leave the application constrained to its previous height.
 
 ## Current state
 
-- The completed implementation is on `main` at feature commit `4262f64`.
-- The gesture machine now has an explicit bypass state and tracks mapped and
-  unmapped held keys so it rearms only after full keyboard neutrality.
-- Right Command immediately abandons the active gesture and all bypassed events
-  pass through.
-- All 49 automated tests pass.
-- Manual macOS testing confirmed Control-Shift-Command-4 reaches the screenshot
-  service after Right Command activates bypass.
+- Work is on `fix/cross-display-placement`.
+- A Ghostty reproduction requested `(866,35,860,1080)` but produced
+  `(866,253,860,645)`, proving the screen geometry was correct while height was
+  constrained during the intermediate resize.
+- Placement now moves before resizing and retries once before reporting a genuine
+  application constraint.
+- `scripts/logs.sh` now includes info-level messages.
+- All 50 automated tests pass, `git diff --check` is clean, and the signed debug
+  app bundle builds successfully.
+- Manual testing confirmed a Ghostty window moved between displays now reaches the
+  requested full-height half without a false size-limit warning.
 
 ## Decisions to preserve
 
-- Pass both Right Command press and release through to keep downstream modifier
-  state balanced.
-- Do not reactivate merely because the activation chord remains held; require all
-  modifiers and nonmodifier keys to be released first.
+- Use position-then-size for ordinary placement so cross-display windows are in
+  the target region before the application evaluates the requested size.
+- Suppress the first failed-attempt warning and report only after the retry fails.
 
 ## Open issues
 
@@ -31,7 +33,7 @@ None recorded.
 
 ## Next step
 
-Choose the next objective and replace this section when work begins.
+Commit and merge the completed cross-display placement fix into `main`.
 
 ## Resume checklist
 

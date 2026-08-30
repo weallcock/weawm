@@ -6,7 +6,7 @@ Run all automated XCTest cases:
 ./scripts/test.sh
 ```
 
-or `swift test`. Tests cover shared-boundary geometry, uneven and offset displays, coordinate conversion, padding/gaps, every filled thirds rectangle and invalid shapes, two-phase gesture activation, cancellation bypass and neutral-key rearming, commit/swallowing, fail-open authorization and target failures, tap-disable recovery, shutdown cleanup, transactional focus/undo state, default/invalid configuration, first-run creation, and atomic reload.
+or `swift test`. Tests cover shared-boundary geometry, uneven and offset displays, coordinate conversion, padding/gaps, every filled thirds rectangle and invalid shapes, two-phase gesture activation, cancellation bypass and neutral-key rearming, cross-display placement policy, commit/swallowing, fail-open authorization and target failures, tap-disable recovery, shutdown cleanup, transactional focus/undo state, default/invalid configuration, first-run creation, and atomic reload.
 
 Build both configurations with:
 
