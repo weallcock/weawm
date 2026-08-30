@@ -10,7 +10,19 @@ final class GestureTests: XCTestCase {
     }
     func testPhysicalActivationRequestsButDoesNotArm() { var m=machine(); XCTAssertTrue(m.handle(.flags([.rightCommand,.leftOption])).isEmpty); XCTAssertEqual(m.handle(.flags([.leftCommand,.leftOption])),[.requestActivation(.half)]); XCTAssertNil(m.active); XCTAssertTrue(m.arm(.half)) }
     func testCommitOnlyAfterEveryChordModifierReleased() { var m=machine(); _=m.handle(.flags([.leftCommand,.leftControl])); XCTAssertTrue(m.arm(.thirds)); _=m.handle(.keyDown(.keypad7)); XCTAssertTrue(m.handle(.flags([.leftCommand])).isEmpty); XCTAssertTrue(m.handle(.flags([.leftCommand,.leftControl])).isEmpty); XCTAssertEqual(m.handle(.flags([])),[.commit(.thirds,[.cell(7)]),.dismissOverlay]) }
-    func testEmptySilentAndCancel() { var m=machine(); _=m.handle(.flags([.leftCommand,.leftOption])); XCTAssertTrue(m.arm(.half)); XCTAssertEqual(m.handle(.flags([])),[.dismissOverlay]); _=m.handle(.flags([.leftCommand,.leftOption])); XCTAssertTrue(m.arm(.half)); XCTAssertEqual(m.handle(.flags([.leftCommand,.leftOption,.rightCommand])),[.cancelOverlay]); XCTAssertEqual(m.handle(.keyDown(.digit2)),[.swallow]); XCTAssertEqual(m.handle(.flags([])),[.dismissOverlay]) }
+    func testEmptyGestureIsSilent() { var m=machine(); _=m.handle(.flags([.leftCommand,.leftOption])); XCTAssertTrue(m.arm(.half)); XCTAssertEqual(m.handle(.flags([])),[.dismissOverlay]) }
+    func testCancelImmediatelyBypassesUntilEveryKeyIsReleased() {
+        var m = machine(); _ = m.handle(.flags([.leftCommand, .leftControl])); XCTAssertTrue(m.arm(.thirds))
+        XCTAssertEqual(m.handle(.flags([.leftCommand, .leftControl, .rightCommand])), [.cancelOverlay, .dismissOverlay])
+        XCTAssertNil(m.active); XCTAssertTrue(m.bypassed)
+        XCTAssertTrue(m.handle(.flags([.leftCommand, .leftControl])).isEmpty); XCTAssertTrue(m.bypassed)
+        XCTAssertTrue(m.handle(.keyDown(.digit4)).isEmpty)
+        XCTAssertTrue(m.handle(.unmappedKeyDown(49)).isEmpty)
+        XCTAssertTrue(m.handle(.flags([])).isEmpty); XCTAssertTrue(m.bypassed)
+        XCTAssertTrue(m.handle(.keyUp(.digit4)).isEmpty); XCTAssertTrue(m.bypassed)
+        XCTAssertTrue(m.handle(.unmappedKeyUp(49)).isEmpty); XCTAssertFalse(m.bypassed)
+        XCTAssertTrue(m.handle(.flags([.leftCommand, .leftControl])).contains(.requestActivation(.thirds)))
+    }
     func testKeysSwallowedAndSetsIdempotent() { var m=machine(); _=m.handle(.flags([.leftCommand,.leftControl])); XCTAssertTrue(m.arm(.thirds)); XCTAssertEqual(m.handle(.keyDown(.escape)),[.swallow]); _=m.handle(.keyDown(.keypad7)); _=m.handle(.keyDown(.keypad7)); XCTAssertEqual(m.active?.selected,[.cell(7)]) }
     func testHalfPairsAreStickyOrderIndependentSets() {
         let pairs: [(PhysicalKey, PhysicalKey, Set<LayoutOperation>)] = [

@@ -62,16 +62,23 @@ public struct KeyMapping: Equatable, Sendable {
     public init(cells: [Int: PhysicalKey], focusSize: PhysicalKey) { self.cells = cells; self.focusSize = focusSize }
 }
 
-public enum GestureEvent: Equatable, Sendable { case flags(Set<PhysicalModifier>), keyDown(PhysicalKey), keyUp(PhysicalKey) }
+public enum GestureEvent: Equatable, Sendable {
+    case flags(Set<PhysicalModifier>)
+    case keyDown(PhysicalKey), keyUp(PhysicalKey)
+    case unmappedKeyDown(Int), unmappedKeyUp(Int)
+}
 public enum GestureEffect: Equatable, Sendable {
     case requestActivation(LayoutMode), updateSelection(Set<Int>, SelectionStatus), cancelOverlay
     case commit(LayoutMode, Set<LayoutOperation>), dismissOverlay, swallow, noOp
 }
 
 public struct GestureMachine: Sendable {
-    public struct Active: Sendable { public var mode: LayoutMode; var chord: Set<PhysicalModifier>; public var selected: Set<LayoutOperation> = []; public var canceled = false }
+    public struct Active: Sendable { public var mode: LayoutMode; var chord: Set<PhysicalModifier>; public var selected: Set<LayoutOperation> = [] }
     public private(set) var held: Set<PhysicalModifier> = []
+    public private(set) var bypassed = false
     public private(set) var active: Active?
+    private var heldKeys: Set<PhysicalKey> = []
+    private var heldUnmappedKeys: Set<Int> = []
     public var halfChord: Set<PhysicalModifier>; public var thirdsChord: Set<PhysicalModifier>; public var cancel: PhysicalKey
     public var keypad: KeyMapping; public var compact: KeyMapping
     public init(halfChord: Set<PhysicalModifier>, thirdsChord: Set<PhysicalModifier>, cancel: PhysicalKey, keypad: KeyMapping, compact: KeyMapping) {
@@ -79,23 +86,27 @@ public struct GestureMachine: Sendable {
     }
     public mutating func arm(_ mode: LayoutMode) -> Bool {
         let chord = mode == .half ? halfChord : thirdsChord
-        guard active == nil, chord.isSubset(of: held) else { return false }
+        guard active == nil, !bypassed, chord.isSubset(of: held) else { return false }
         active = .init(mode: mode, chord: chord); return true
     }
-    public mutating func reset() { active = nil; held = [] }
+    public mutating func reset() { active = nil; bypassed = false; held = []; heldKeys = []; heldUnmappedKeys = [] }
     public mutating func abort() { reset() }
     public mutating func handle(_ event: GestureEvent) -> [GestureEffect] {
+        track(event)
+        if bypassed {
+            if held.isEmpty, heldKeys.isEmpty, heldUnmappedKeys.isEmpty { bypassed = false }
+            return []
+        }
         switch event {
-        case .flags(let modifiers):
-            held = modifiers
-            if var current = active {
-                if cancel == .rightCommand, held.contains(.rightCommand), !current.canceled {
-                    current.canceled = true; active = current
-                    return [.cancelOverlay]
+        case .flags:
+            if let current = active {
+                if cancel == .rightCommand, held.contains(.rightCommand) {
+                    active = nil; bypassed = true
+                    return [.cancelOverlay, .dismissOverlay]
                 }
                 if current.chord.isDisjoint(with: held) {
                     active = nil
-                    return current.canceled || current.selected.isEmpty ? [.dismissOverlay] : [.commit(current.mode, current.selected), .dismissOverlay]
+                    return current.selected.isEmpty ? [.dismissOverlay] : [.commit(current.mode, current.selected), .dismissOverlay]
                 }
                 return []
             }
@@ -104,8 +115,7 @@ public struct GestureMachine: Sendable {
             return []
         case .keyDown(let key):
             guard var current = active else { return [] }
-            if key == cancel { current.canceled = true; active = current; return [.cancelOverlay, .swallow] }
-            guard !current.canceled else { return [.swallow] }
+            if key == cancel { active = nil; bypassed = true; return [.cancelOverlay, .dismissOverlay] }
             let profile: KeyMapping = key.rawValue.hasPrefix("keypad") ? keypad : compact
             let mappedCell = profile.cells.first(where: { $0.value == key }).map { $0.key }
             let op: LayoutOperation? = current.mode == .thirds
@@ -120,6 +130,20 @@ public struct GestureMachine: Sendable {
             return [.swallow]
         case .keyUp:
             return active == nil ? [] : [.swallow]
+        case .unmappedKeyDown:
+            return active == nil ? [] : [.swallow]
+        case .unmappedKeyUp:
+            return active == nil ? [] : [.swallow]
+        }
+    }
+
+    private mutating func track(_ event: GestureEvent) {
+        switch event {
+        case .flags(let modifiers): held = modifiers
+        case .keyDown(let key): heldKeys.insert(key)
+        case .keyUp(let key): heldKeys.remove(key)
+        case .unmappedKeyDown(let code): heldUnmappedKeys.insert(code)
+        case .unmappedKeyUp(let code): heldUnmappedKeys.remove(code)
         }
     }
 }

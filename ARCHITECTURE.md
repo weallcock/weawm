@@ -1,7 +1,7 @@
 # Architecture
 
 - `WeaWMCore/GridGeometry` calculates shared rounded boundaries, validates arbitrary rectangular cell sets, applies padding, and converts AppKit/Accessibility coordinates.
-- `GestureMachine` explicitly tracks physical modifiers, two-phase activation, sticky selection sets, cancellation, swallowing, and commit timing. `InputSafetyCoordinator` arms it only after authorization, tap-health, and target-capture checks, and makes pass-through the default callback decision. `HalfMode` applies the deliberate 2×2 supported-selection policy separately from generic rectangle validation.
+- `GestureMachine` explicitly tracks physical modifiers and keys, two-phase activation, sticky selection sets, temporary cancellation bypass, swallowing, and commit timing. A bypass passes all input through and rearms only after keyboard neutrality. `InputSafetyCoordinator` arms the machine only after authorization, tap-health, and target-capture checks, and makes pass-through the default callback decision. `HalfMode` applies the deliberate 2×2 supported-selection policy separately from generic rectangle validation.
 - `ConfigurationParser/Manager` provides dependency-free TOML-subset parsing, validation, first-run creation, and atomic reload.
 - `WindowStateStore` keeps independent in-memory undo and focus-size frames keyed by PID plus live AX object identity.
 - `KeyboardTap` uses a session event tap to observe side-specific flags and suppresses an event only for an explicit `consume` decision from a valid armed gesture. Tap-disable notifications reset application state before re-enable; stop and teardown disable, remove, and invalidate the tap.

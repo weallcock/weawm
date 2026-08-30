@@ -37,7 +37,8 @@ final class KeyboardTap {
     }
     private func translate(_ type: CGEventType, _ event: CGEvent) -> GestureEvent? {
         if type == .flagsChanged { return .flags(Self.physicalModifiers(event)) }
-        guard let key = Self.key(code: CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))) else { return type == .keyDown ? .keyDown(.escape) : .keyUp(.escape) }
+        let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+        guard let key = Self.key(code: code) else { return type == .keyDown ? .unmappedKeyDown(Int(code)) : .unmappedKeyUp(Int(code)) }
         return type == .keyDown ? .keyDown(key) : .keyUp(key)
     }
     private static func physicalModifiers(_ event: CGEvent) -> Set<PhysicalModifier> {

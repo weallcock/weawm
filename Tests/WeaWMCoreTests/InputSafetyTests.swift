@@ -76,14 +76,17 @@ final class InputSafetyTests: XCTestCase {
         XCTAssertEqual(input.handle(.keyDown(.keypad9), authorized: true, tapIsHealthy: true, captureTarget: { _ in XCTFail(); return false }, targetIsValid: { XCTFail(); return false }).decision, .passThrough)
     }
 
-    func testCancellationWorksWithInvalidTargetAndTerminatesOnRelease() {
+    func testCancellationImmediatelyBypassesWithInvalidTargetAndPassesShortcutThrough() {
         var input = coordinator(); _ = activate(&input)
         let cancel = input.handle(.flags(chord.union([.rightCommand])), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { false })
-        XCTAssertEqual(cancel.decision, .passThrough); XCTAssertTrue(cancel.effects.contains(.cancelOverlay)); XCTAssertTrue(input.machine.active?.canceled == true)
-        let swallowed = input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { false })
-        XCTAssertEqual(swallowed.decision, .consume)
-        let released = input.handle(.flags([]), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { false })
-        XCTAssertEqual(released.decision, .passThrough); XCTAssertNil(input.machine.active); XCTAssertTrue(released.effects.contains(.dismissOverlay))
+        XCTAssertEqual(cancel.decision, .passThrough); XCTAssertTrue(cancel.effects.contains(.cancelOverlay)); XCTAssertTrue(cancel.effects.contains(.dismissOverlay))
+        XCTAssertNil(input.machine.active); XCTAssertTrue(input.machine.bypassed); XCTAssertFalse(input.targetReady)
+        let shortcut = input.handle(.keyDown(.digit4), authorized: true, tapIsHealthy: true, captureTarget: { _ in XCTFail(); return false }, targetIsValid: { XCTFail(); return false })
+        XCTAssertEqual(shortcut.decision, .passThrough)
+        _ = input.handle(.flags([]), authorized: true, tapIsHealthy: true, captureTarget: { _ in XCTFail(); return false }, targetIsValid: { XCTFail(); return false })
+        XCTAssertTrue(input.machine.bypassed)
+        _ = input.handle(.keyUp(.digit4), authorized: true, tapIsHealthy: true, captureTarget: { _ in XCTFail(); return false }, targetIsValid: { XCTFail(); return false })
+        XCTAssertFalse(input.machine.bypassed)
     }
 
     func testModifierEventsAreAlwaysPassedSymmetricallyAndDebounced() {

@@ -4,20 +4,26 @@ Last updated: 2026-08-30
 
 ## Current objective
 
-No active implementation task. This file was added to preserve working context
-between Codex sessions.
+Implement immediate temporary input bypass when Right Command cancels an active
+WeaWM gesture, allowing conflicting macOS shortcuts to complete normally.
 
 ## Current state
 
-- The repository was clean when this handoff process was introduced.
-- No implementation changes were in progress.
+- Work is on `feature/temporary-input-bypass`.
+- The gesture machine now has an explicit bypass state and tracks mapped and
+  unmapped held keys so it rearms only after full keyboard neutrality.
+- Right Command immediately abandons the active gesture and all bypassed events
+  pass through.
+- All 49 automated tests pass.
+- Manual macOS testing confirmed Control-Shift-Command-4 reaches the screenshot
+  service after Right Command activates bypass.
 
 ## Decisions to preserve
 
-- Keep this document short and focused on information needed to resume work.
-- Update it before ending a substantial Codex session.
-- Use Git commits and history for completed implementation details rather than
-  duplicating a long-running changelog here.
+- Pass both Right Command press and release through to keep downstream modifier
+  state balanced.
+- Do not reactivate merely because the activation chord remains held; require all
+  modifiers and nonmodifier keys to be released first.
 
 ## Open issues
 
@@ -25,8 +31,7 @@ None recorded.
 
 ## Next step
 
-Replace the current objective when the next implementation task begins, then keep
-the remaining sections synchronized as work progresses.
+Commit and merge the completed temporary-input-bypass feature into `main`.
 
 ## Resume checklist
 

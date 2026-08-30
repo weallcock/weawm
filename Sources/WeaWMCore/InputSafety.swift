@@ -53,7 +53,7 @@ public struct InputSafetyCoordinator: Sendable {
             if case .flags(let modifiers) = event { return machine.cancel == .rightCommand && modifiers.contains(.rightCommand) }
             return false
         }()
-        if machine.active?.canceled != true, !cancellationEvent {
+        if !cancellationEvent {
             guard targetReady, targetIsValid() else { return reset(notice: .focusedWindowUnavailable) }
         }
 
