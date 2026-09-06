@@ -5,8 +5,8 @@ final class InputSafetyTests: XCTestCase {
     let chord: Set<PhysicalModifier> = [.leftCommand, .leftOption]
     func coordinator() -> InputSafetyCoordinator {
         .init(machine: .init(halfChord: chord, thirdsChord: [.leftCommand, .leftControl], cancel: .rightCommand,
-            keypad: .init(cells: AppConfiguration.defaultCellsKeypad, focusSize: .keypad5),
-            compact: .init(cells: AppConfiguration.defaultCellsCompact, focusSize: .digit5)))
+            keypad: .init(cells: AppConfiguration.defaultCellsKeypad, focusSize: .keypad0),
+            compact: .init(cells: AppConfiguration.defaultCellsCompact, focusSize: .digit0)))
     }
     func activate(_ input: inout InputSafetyCoordinator, authorized: Bool = true, capture: Bool = true) -> InputResult {
         input.handle(.flags(chord), authorized: authorized, tapIsHealthy: true, captureTarget: { _ in capture }, targetIsValid: { true })

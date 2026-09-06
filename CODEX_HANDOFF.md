@@ -4,28 +4,24 @@ Last updated: 2026-08-30
 
 ## Current objective
 
-No active implementation task. Cross-display window placement is fixed and
-merged into `main`.
+Move Focus / Restore from `5` to `0` by default and support it in both half and
+thirds layout modes.
 
 ## Current state
 
-- The completed fix is on `main` at feature commit `29058f4`.
-- A Ghostty reproduction requested `(866,35,860,1080)` but produced
-  `(866,253,860,645)`, proving the screen geometry was correct while height was
-  constrained during the intermediate resize.
-- Placement now moves before resizing and retries once before reporting a genuine
-  application constraint.
-- `scripts/logs.sh` now includes info-level messages.
-- All 50 automated tests pass, `git diff --check` is clean, and the signed debug
+- Work is on `feature/focus-zero-all-layouts`.
+- Default keypad and number-row focus mappings are now `keypad0` and `digit0`.
+- Focus is recognized and displayed in both layout modes; combining it with grid
+  cells is invalid.
+- Existing configuration files must be updated manually because WeaWM deliberately
+  does not overwrite user configuration during upgrades.
+- All 51 automated tests pass, `git diff --check` is clean, and the signed debug
   app bundle builds successfully.
-- Manual testing confirmed a Ghostty window moved between displays now reaches the
-  requested full-height half without a false size-limit warning.
 
 ## Decisions to preserve
 
-- Use position-then-size for ordinary placement so cross-display windows are in
-  the target region before the application evaluates the requested size.
-- Suppress the first failed-attempt warning and report only after the retry fails.
+- Preserve configurable focus mappings, but reject collisions with any of the nine
+  grid-cell mappings now that focus works in thirds mode.
 
 ## Open issues
 
@@ -33,7 +29,8 @@ None recorded.
 
 ## Next step
 
-Choose the next objective and replace this section when work begins.
+Update the existing local configuration, then manually verify keypad and
+number-row `0` toggle Focus / Restore under both activation chords.
 
 ## Resume checklist
 

@@ -18,7 +18,7 @@ final class SelectionTests: XCTestCase {
             let digits = HalfMode.corners.subtracting([omitted])
             XCTAssertEqual(HalfMode.resolve(Set(digits.map(LayoutOperation.cell))), .invalid("Selection must form one supported half-mode rectangle."))
         }
-        XCTAssertEqual(HalfMode.resolve(Set(HalfMode.corners.map(LayoutOperation.cell))), .invalid("Use 5 to toggle focus size."))
+        XCTAssertEqual(HalfMode.resolve(Set(HalfMode.corners.map(LayoutOperation.cell))), .invalid("Use the configured Focus / Restore key."))
         for corner in HalfMode.corners {
             XCTAssertEqual(HalfMode.resolve([.focusSize, .cell(corner)]), .invalid("Selection must form one supported half-mode rectangle."))
         }
@@ -35,6 +35,6 @@ final class SelectionTests: XCTestCase {
     }
     func testOverlayLayoutsKeepHalfAndThirdsDistinct() {
         XCTAssertEqual(OverlayLayout.forMode(.half), .init(columns: 2, rows: 2, digits: [1, 3, 7, 9], showsFocusLegend: true))
-        XCTAssertEqual(OverlayLayout.forMode(.thirds), .init(columns: 3, rows: 3, digits: Set(1...9), showsFocusLegend: false))
+        XCTAssertEqual(OverlayLayout.forMode(.thirds), .init(columns: 3, rows: 3, digits: Set(1...9), showsFocusLegend: true))
     }
 }

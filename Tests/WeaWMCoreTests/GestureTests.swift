@@ -2,7 +2,7 @@ import XCTest
 @testable import WeaWMCore
 
 final class GestureTests: XCTestCase {
-    func machine() -> GestureMachine { .init(halfChord:[.leftCommand,.leftOption],thirdsChord:[.leftCommand,.leftControl],cancel:.rightCommand,keypad:.init(cells:AppConfiguration.defaultCellsKeypad,focusSize:.keypad5),compact:.init(cells:AppConfiguration.defaultCellsCompact,focusSize:.digit5)) }
+    func machine() -> GestureMachine { .init(halfChord:[.leftCommand,.leftOption],thirdsChord:[.leftCommand,.leftControl],cancel:.rightCommand,keypad:.init(cells:AppConfiguration.defaultCellsKeypad,focusSize:.keypad0),compact:.init(cells:AppConfiguration.defaultCellsCompact,focusSize:.digit0)) }
     func halfGesture(_ keys: [PhysicalKey]) -> [GestureEffect] {
         var machine = machine(); _ = machine.handle(.flags([.leftCommand, .leftOption])); XCTAssertTrue(machine.arm(.half))
         for key in keys { _ = machine.handle(.keyDown(key)) }
@@ -42,7 +42,15 @@ final class GestureTests: XCTestCase {
             XCTAssertTrue(machine.active?.selected.isEmpty == true)
             XCTAssertEqual(machine.handle(.flags([])), [.dismissOverlay])
         }
-        XCTAssertEqual(halfGesture([.keypad5]), [.commit(.half, [.focusSize]), .dismissOverlay])
+        XCTAssertEqual(halfGesture([.keypad0]), [.commit(.half, [.focusSize]), .dismissOverlay])
+    }
+    func testFocusWorksInThirdsModeAndCannotCombineWithCells() {
+        var m = machine(); _ = m.handle(.flags([.leftCommand, .leftControl])); XCTAssertTrue(m.arm(.thirds))
+        XCTAssertEqual(m.handle(.keyDown(.keypad0)), [.updateSelection([], .focusSize), .swallow])
+        XCTAssertEqual(m.handle(.flags([])), [.commit(.thirds, [.focusSize]), .dismissOverlay])
+        _ = m.handle(.keyUp(.keypad0)); _ = m.handle(.flags([.leftCommand, .leftControl])); XCTAssertTrue(m.arm(.thirds))
+        _ = m.handle(.keyDown(.digit0))
+        XCTAssertEqual(m.handle(.keyDown(.digit5)), [.updateSelection([5], .invalid), .swallow])
     }
     func testThirdsStickyBehaviorIsUnchanged() {
         var machine = machine(); _ = machine.handle(.flags([.leftCommand, .leftControl])); XCTAssertTrue(machine.arm(.thirds))

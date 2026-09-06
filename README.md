@@ -29,7 +29,7 @@ Default thirds mode is Left Command + Left Control. Keys are sticky and additive
 
 The cells must form one filled rectangle. `7 8 9` selects the top third; `1 2 4 5` selects the bottom-left two thirds; `1 3` is rejected. Duplicate presses have no effect.
 
-Focus size saves the exact frame, expands to the padded usable frame, and restores on the next toggle. Manual changes during focus size do not replace its saved frame. Ordinary placements clear focus state.
+In either layout mode, `0` Focus / Restore saves the exact frame, expands to the padded usable frame, and restores on the next toggle. Manual changes during focus size do not replace its saved frame. Ordinary placements clear focus state.
 
 The transparent, nonactivating overlay shows a dedicated 2×2 corner grid in half mode, including combined selections, invalidity, pending Focus / Restore, and cancellation. The thirds overlay remains a 3×3 grid. The overlay can be disabled. Errors use a transient nonmodal HUD.
 

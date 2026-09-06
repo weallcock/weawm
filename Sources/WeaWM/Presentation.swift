@@ -2,10 +2,10 @@ import AppKit
 import WeaWMCore
 
 final class OverlayView: NSView {
-    var mode: LayoutMode = .thirds; var selected: Set<Int> = []; var status: SelectionStatus = .valid; var canceled = false; var labels: [Int: String] = [:]; var focusLabel = "5  Focus / Restore"; var cancelLabel = "rightCommand"
+    var mode: LayoutMode = .thirds; var selected: Set<Int> = []; var status: SelectionStatus = .valid; var canceled = false; var labels: [Int: String] = [:]; var focusLabel = "0  Focus / Restore"; var cancelLabel = "rightCommand"
     override func draw(_ dirtyRect: NSRect) {
         NSColor.black.withAlphaComponent(0.64).setFill(); bounds.fill()
-        let layout = OverlayLayout.forMode(mode), footerHeight: CGFloat = mode == .half ? 54 : 0
+        let layout = OverlayLayout.forMode(mode), footerHeight: CGFloat = layout.showsFocusLegend ? 54 : 0
         let gridBounds = NSRect(x: bounds.minX, y: bounds.minY + footerHeight, width: bounds.width, height: bounds.height - footerHeight)
         var selectedRects: [NSRect] = []
         for digit in layout.digits.sorted() {
@@ -22,13 +22,13 @@ final class OverlayView: NSView {
             let combined = selectedRects.dropFirst().reduce(selectedRects[0]) { $0.union($1) }.insetBy(dx: 3, dy: 3)
             (status == .invalid ? NSColor.systemRed : NSColor.systemBlue).setStroke(); let path = NSBezierPath(rect: combined); path.lineWidth = 5; path.stroke()
         }
-        if mode == .half {
+        if layout.showsFocusLegend {
             let attributes: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 14, weight: .medium)]
             if status == .focusSize { NSColor.systemBlue.withAlphaComponent(0.75).setFill(); NSRect(x: 10, y: 8, width: 190, height: 34).fill() }
             focusLabel.draw(at: NSPoint(x: 16, y: 18), withAttributes: attributes)
         }
         let status = canceled ? "Canceled — release activation modifiers" : "Cancel: \(cancelLabel)"
-        let statusX = mode == .half ? bounds.maxX - 220 : 16
+        let statusX = layout.showsFocusLegend ? bounds.maxX - 220 : 16
         status.draw(at: NSPoint(x: statusX, y: 12), withAttributes: [.foregroundColor: canceled ? NSColor.systemRed : NSColor.white, .font: NSFont.systemFont(ofSize: 14)])
     }
 }

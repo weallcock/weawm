@@ -14,7 +14,7 @@ modifiers = ["leftCommand", "leftOption"]
 modifiers = ["leftCommand", "leftControl"]
 
 [keypad]
-focus_size = "keypad5"
+focus_size = "keypad0"
 cell1 = "keypad1"
 cell2 = "keypad2"
 cell3 = "keypad3"
@@ -26,7 +26,7 @@ cell8 = "keypad8"
 cell9 = "keypad9"
 
 [compact]
-focus_size = "digit5"
+focus_size = "digit0"
 cell1 = "digit1"
 cell2 = "digit2"
 cell3 = "digit3"
@@ -38,13 +38,15 @@ cell8 = "digit8"
 cell9 = "digit9"
 ```
 
+`overlay_enabled` controls the large placement grid shown over the target display while a gesture is active. It includes the available cells, current selection, Focus / Restore control, and cancellation status. `hud_enabled` controls small transient messages for errors and status, such as unavailable Accessibility permission, an invalid target window, or an application-constrained frame. The settings are independent and affect presentation only; disabling either one does not disable window-management behavior.
+
 Supported modifiers are `leftCommand`, `rightCommand`, `leftOption`, `rightOption`, `leftControl`, `rightControl`, `leftShift`, `rightShift`, plus generic `command`, `option`, `control`, and `shift`. Generic Command conflicts with Right Command cancellation and is rejected. Supported keys are `keypad0`…`keypad9`, `keypadEnter`, `digit0`…`digit9`, `return`, `rightCommand`, and `escape`. Keypad and number-row keys remain physically distinct.
 
-Half mode uses only the configured mappings for cells `1`, `3`, `7`, and `9`, plus `focus_size` (normally `5`). Corner selections are sticky mathematical sets: adjacent pairs form halves, while order and duplicate presses do not matter. Diagonals, three corners, all four corners, and focus size combined with a corner are invalid. Cells `2`, `4`, `6`, and `8` remain configurable because thirds mode uses them, but half mode ignores and swallows those keys. An active half gesture with no recognized selection is a silent no-op.
+The `focus_size` key (normally `0`) toggles Focus / Restore in both half and thirds modes and cannot be combined with a grid cell. Half mode uses only the configured mappings for cells `1`, `3`, `7`, and `9`. Corner selections are sticky mathematical sets: adjacent pairs form halves, while order and duplicate presses do not matter. Diagonals, three corners, and all four corners are invalid. Cells `2`, `4`, `5`, `6`, and `8` remain configurable because thirds mode uses them, but half mode ignores and swallows those keys. An active half gesture with no recognized selection is a silent no-op.
 
 Padding is in macOS points, applied to every edge after shared grid boundaries are calculated. Padding 2 puts adjacent managed windows 4 points apart. Negative or geometry-collapsing padding is rejected.
 
-Validation rejects missing or invalid required keys, duplicate cell mappings, focus-size/corner conflicts, identical mode chords, invalid padding, and activation/cancel ambiguity. macOS offers no comprehensive registry of system-wide and application shortcuts, so external conflicts cannot all be found. While a WeaWM overlay is visible, its gesture consumes nonmodifier input and takes precedence.
+Validation rejects missing or invalid required keys, duplicate cell mappings, focus-size/grid-cell conflicts, identical mode chords, invalid padding, and activation/cancel ambiguity. Existing configuration files are not overwritten during upgrades; change legacy `keypad5` and `digit5` focus mappings to `keypad0` and `digit0` to preserve and reload your configured settings. Until updated, that legacy conflict is rejected and WeaWM runs with its new defaults. macOS offers no comprehensive registry of system-wide and application shortcuts, so external conflicts cannot all be found. While a WeaWM overlay is visible, its gesture consumes nonmodifier input and takes precedence.
 
 To customize a chord, change its physical names, for example `modifiers = ["rightControl", "rightOption"]`, save, and choose Reload Configuration.
 

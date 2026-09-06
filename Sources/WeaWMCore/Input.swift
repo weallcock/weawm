@@ -29,7 +29,7 @@ public enum HalfMode {
         guard digits.isSubset(of: corners), digits.count == operations.count else {
             return .invalid("Selection must form one supported half-mode rectangle.")
         }
-        if digits == corners { return .invalid("Use 5 to toggle focus size.") }
+        if digits == corners { return .invalid("Use the configured Focus / Restore key.") }
         let cells = Set(digits.compactMap(GridCell.half))
         return GridGeometry.isFilledRectangle(cells, columns: 2, rows: 2)
             ? .placement(cells)
@@ -52,7 +52,7 @@ public struct OverlayLayout: Equatable, Sendable {
     public static func forMode(_ mode: LayoutMode) -> Self {
         mode == .half
             ? .init(columns: 2, rows: 2, digits: HalfMode.corners, showsFocusLegend: true)
-            : .init(columns: 3, rows: 3, digits: Set(1...9), showsFocusLegend: false)
+            : .init(columns: 3, rows: 3, digits: Set(1...9), showsFocusLegend: true)
     }
 }
 
@@ -118,13 +118,15 @@ public struct GestureMachine: Sendable {
             if key == cancel { active = nil; bypassed = true; return [.cancelOverlay, .dismissOverlay] }
             let profile: KeyMapping = key.rawValue.hasPrefix("keypad") ? keypad : compact
             let mappedCell = profile.cells.first(where: { $0.value == key }).map { $0.key }
-            let op: LayoutOperation? = current.mode == .thirds
-                ? mappedCell.map(LayoutOperation.cell)
-                : (key == profile.focusSize ? .focusSize : mappedCell.flatMap { HalfMode.corners.contains($0) ? .cell($0) : nil })
+            let op: LayoutOperation? = key == profile.focusSize
+                ? .focusSize
+                : (current.mode == .thirds ? mappedCell.map(LayoutOperation.cell) : mappedCell.flatMap { HalfMode.corners.contains($0) ? .cell($0) : nil })
             if let op {
                 current.selected.insert(op); active = current
                 let cells = Set(current.selected.compactMap { if case .cell(let n) = $0 { return n }; return nil })
-                let status = current.mode == .half ? HalfMode.status(current.selected) : (GridGeometry.isFilledRectangle(Set(cells.compactMap(GridCell.keypad)), columns: 3, rows: 3) ? .valid : .invalid)
+                let status: SelectionStatus = current.selected.contains(.focusSize)
+                    ? (current.selected.count == 1 ? .focusSize : .invalid)
+                    : (current.mode == .half ? HalfMode.status(current.selected) : (GridGeometry.isFilledRectangle(Set(cells.compactMap(GridCell.keypad)), columns: 3, rows: 3) ? .valid : .invalid))
                 return [.updateSelection(cells, status), .swallow]
             }
             return [.swallow]

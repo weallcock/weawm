@@ -14,7 +14,7 @@ Record macOS version, WeaWM commit/signing identity, keyboard, display arrangeme
 
 ## Input and UI
 
-- Physical keypad and MacBook number row: verify distinct mappings; sticky half corners; `5` focus size; ignored/swallowed half-mode `2`, `4`, `6`, and `8`; side-specific left activation modifiers; immediate Right Command bypass; and modifier release/re-press behavior.
+- Physical keypad and MacBook number row: verify distinct mappings; sticky half corners; `0` Focus / Restore in both half and thirds modes; ignored/swallowed half-mode `2`, `4`, `5`, `6`, and `8`; side-specific left activation modifiers; immediate Right Command bypass; and modifier release/re-press behavior.
 - In half mode, verify diagonals, every three-corner set, focus plus a corner, and all four corners leave the frame and history unchanged. Confirm all four corners specifically instruct using `5`; an unrecognized-only gesture should be silent.
 - Confirm the half overlay is a 2×2 `7 9 / 1 3` grid, joins adjacent selections visually, marks invalid selections, shows pending Focus / Restore outside the grid, never activates, ignores clicks, preserves focus, and disappears on release. Confirm the thirds overlay remains unchanged. Disable overlay and HUD separately.
 - Confirm menu status while Accessibility is granted, denied, and revoked while running; dismiss onboarding, recheck without restart, and ensure prompts do not loop intrusively.

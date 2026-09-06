@@ -75,10 +75,12 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func abandonInput() { apply(input.unexpectedInput()) }
     private func commit(mode: LayoutMode, selected: Set<LayoutOperation>) {
         guard let window = target, let screen = targetScreen else { hud.show("Window reference is no longer available."); return }
+        if selected == [.focusSize] { toggleFocus(window, screen: screen); return }
+        if selected.contains(.focusSize) { hud.show("Focus / Restore cannot be combined with grid cells."); return }
         if mode == .half {
             switch HalfMode.resolve(selected) {
             case .placement(let cells): place(cells: cells, divisions: 2, window: window, screen: screen)
-            case .focusSize: toggleFocus(window, screen: screen)
+            case .focusSize: break // Handled above for both layout modes.
             case .invalid(let message): hud.show(message)
             case .empty: break
             }

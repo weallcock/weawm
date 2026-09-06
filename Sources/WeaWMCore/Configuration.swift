@@ -13,8 +13,8 @@ public struct AppConfiguration: Equatable, Sendable {
     public static let defaultCellsCompact = Dictionary(uniqueKeysWithValues: (1...9).map { ($0, PhysicalKey(rawValue: "digit\($0)")!) })
     public static let `default` = AppConfiguration(
         halfModifiers: [.leftCommand, .leftOption], thirdsModifiers: [.leftCommand, .leftControl], cancelKey: .rightCommand,
-        keypad: .init(cells: defaultCellsKeypad, focusSize: .keypad5),
-        compact: .init(cells: defaultCellsCompact, focusSize: .digit5), padding: 2, overlayEnabled: true, hudEnabled: true)
+        keypad: .init(cells: defaultCellsKeypad, focusSize: .keypad0),
+        compact: .init(cells: defaultCellsCompact, focusSize: .digit0), padding: 2, overlayEnabled: true, hudEnabled: true)
     public static let defaultTOML = """
     # WeaWM configuration. Physical sides matter.
     padding = 2
@@ -29,7 +29,7 @@ public struct AppConfiguration: Equatable, Sendable {
     modifiers = ["leftCommand", "leftControl"]
 
     [keypad]
-    focus_size = "keypad5"
+    focus_size = "keypad0"
     cell1 = "keypad1"
     cell2 = "keypad2"
     cell3 = "keypad3"
@@ -41,7 +41,7 @@ public struct AppConfiguration: Equatable, Sendable {
     cell9 = "keypad9"
 
     [compact]
-    focus_size = "digit5"
+    focus_size = "digit0"
     cell1 = "digit1"
     cell2 = "digit2"
     cell3 = "digit3"
@@ -91,8 +91,8 @@ public enum ConfigurationParser {
             let duplicates = Dictionary(grouping: cells.values, by: { $0 }).filter { $0.value.count > 1 }
             guard duplicates.isEmpty else { throw ConfigError("Duplicate cell mapping in [\(name)].") }
             let focus = try key("\(name).focus_size")
-            guard !HalfMode.corners.compactMap({ cells[$0] }).contains(focus) else {
-                throw ConfigError("Focus-size key conflicts with a half-mode corner in [\(name)].")
+            guard !cells.values.contains(focus) else {
+                throw ConfigError("Focus-size key conflicts with a grid cell in [\(name)].")
             }
             return .init(cells: cells, focusSize: focus)
         }
