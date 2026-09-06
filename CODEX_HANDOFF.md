@@ -4,12 +4,12 @@ Last updated: 2026-08-30
 
 ## Current objective
 
-Move Focus / Restore from `5` to `0` by default and support it in both half and
-thirds layout modes.
+No active implementation task. Focus / Restore now defaults to `0` in both layout
+modes and is merged into `main`.
 
 ## Current state
 
-- Work is on `feature/focus-zero-all-layouts`.
+- The completed feature is on `main` at commit `a58ee83`.
 - Default keypad and number-row focus mappings are now `keypad0` and `digit0`.
 - Focus is recognized and displayed in both layout modes; combining it with grid
   cells is invalid.
@@ -29,8 +29,7 @@ None recorded.
 
 ## Next step
 
-Update the existing local configuration, then manually verify keypad and
-number-row `0` toggle Focus / Restore under both activation chords.
+Choose the next objective and replace this section when work begins.
 
 ## Resume checklist
 
