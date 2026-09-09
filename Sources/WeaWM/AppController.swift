@@ -152,7 +152,18 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func screen(for axFrame: WMRect) -> NSScreen? { NSScreen.screens.first { axVisibleFrame($0).cgRect.intersects(axFrame.cgRect) } ?? NSScreen.main }
     private func axVisibleFrame(_ screen: NSScreen) -> WMRect { GridGeometry.appKitToAccessibility(WMRect(screen.visibleFrame), primaryScreenTop: Double(NSScreen.screens.first?.frame.maxY ?? 0)) }
 
-    private func buildMenu() { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength); statusItem.button?.title = "⌗"; rebuildMenu() }
+    private func buildMenu() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = statusItem.button,
+           let symbol = NSImage(systemSymbolName: "square.grid.3x3", accessibilityDescription: "WeaWM") {
+            button.image = symbol.withSymbolConfiguration(.init(pointSize: 16, weight: .medium))
+            button.imagePosition = .imageOnly
+            button.toolTip = "WeaWM"
+        } else {
+            statusItem.button?.title = "⌗"
+        }
+        rebuildMenu()
+    }
     private func rebuildMenu() {
         guard statusItem != nil else { return }; let menu = NSMenu()
         let status = NSMenuItem(title: "Accessibility: \(AccessibilityProvider.trusted ? "Granted" : "Required")", action: #selector(recheck), keyEquivalent: ""); status.target = self; menu.addItem(status); menu.addItem(.separator())

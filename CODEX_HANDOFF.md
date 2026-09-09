@@ -4,12 +4,14 @@ Last updated: 2026-09-09
 
 ## Current objective
 
-No active implementation task. The placement retry-order fix is merged into
-`main`; a menu-bar icon visibility improvement is next.
+Improve menu-bar icon visibility with an Apple keypad-like system symbol.
 
 ## Current state
 
 - The tested fix is on `main` at commit `bb2018f`.
+- Work is on `feature/menu-bar-keypad-icon`, based on `main` at `50b8d10`.
+- The status item uses `square.grid.3x3` at 16 points and medium weight, with
+  the prior `⌗` glyph retained as a fallback if the symbol is unavailable.
 - Placement now tries `positionThenSize` first for cross-display settling, then
   `sizeThenPosition` if the first result is constrained.
 - The motivating Ghostty case requested height 521 from a 580-point-tall window.
@@ -30,12 +32,12 @@ No active implementation task. The placement retry-order fix is merged into
 
 ## Open issues
 
-None recorded.
+Visual review of the new icon at actual menu-bar size remains.
 
 ## Next step
 
-Create a feature branch from `main` to compare a larger menu-bar mark with a
-compact 3×3 keypad/keycap icon.
+Run tests and build verification, then have the user visually review the signed
+branch build.
 
 ## Resume checklist
 
