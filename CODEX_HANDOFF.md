@@ -4,12 +4,12 @@ Last updated: 2026-09-09
 
 ## Current objective
 
-Improve menu-bar icon visibility with an Apple keypad-like system symbol.
+No active implementation task. The menu-bar keypad icon is merged into `main`.
 
 ## Current state
 
 - The tested fix is on `main` at commit `bb2018f`.
-- Work is on `feature/menu-bar-keypad-icon`, based on `main` at `50b8d10`.
+- The approved icon feature is on `main` at commit `8f0a0b3`.
 - The status item uses `square.grid.3x3` at 16 points and medium weight, with
   the prior `⌗` glyph retained as a fallback if the symbol is unavailable.
 - Placement now tries `positionThenSize` first for cross-display settling, then
@@ -32,12 +32,11 @@ Improve menu-bar icon visibility with an Apple keypad-like system symbol.
 
 ## Open issues
 
-Visual review of the new icon at actual menu-bar size remains.
+None recorded.
 
 ## Next step
 
-Run tests and build verification, then have the user visually review the signed
-branch build.
+Choose the next objective and replace this section when work begins.
 
 ## Resume checklist
 
