@@ -4,12 +4,12 @@ Last updated: 2026-09-09
 
 ## Current objective
 
-Fix false application-size constraints when placing a larger window into a lower
-screen region.
+No active implementation task. The placement retry-order fix is merged into
+`main`; a menu-bar icon visibility improvement is next.
 
 ## Current state
 
-- Work is on `fix/placement-retry-order`, based on `main` at `e373443`.
+- The tested fix is on `main` at commit `bb2018f`.
 - Placement now tries `positionThenSize` first for cross-display settling, then
   `sizeThenPosition` if the first result is constrained.
 - The motivating Ghostty case requested height 521 from a 580-point-tall window.
@@ -30,12 +30,12 @@ screen region.
 
 ## Open issues
 
-Manual verification of the Ghostty lower-corner case remains.
+None recorded.
 
 ## Next step
 
-Ask the user to repeat the Ghostty lower-corner sequence with the branch build;
-if it passes, commit and merge as directed.
+Create a feature branch from `main` to compare a larger menu-bar mark with a
+compact 3×3 keypad/keycap icon.
 
 ## Resume checklist
 
