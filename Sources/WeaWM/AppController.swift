@@ -96,12 +96,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         catch { report(error) }
     }
     private func applyPlacementFrame(_ frame: WMRect, to window: AXWindow, anchor: CGPoint) throws {
-        // Some applications constrain an AX resize while a window still carries geometry
-        // from another display. Moving first and retrying once lets the new display
-        // position settle before treating the result as a genuine application size limit.
-        for attempt in 1...PlacementFramePolicy.maximumAttempts {
-            let isFinalAttempt = attempt == PlacementFramePolicy.maximumAttempts
-            if try applyChecked(frame, to: window, anchor: anchor, reportConstraint: isFinalAttempt, order: PlacementFramePolicy.mutationOrder) { return }
+        // Moving before resizing lets a window settle onto a new display. If that
+        // intermediate move would put its old size off-screen, retry by resizing
+        // first now that the window belongs to the destination display.
+        for (index, order) in PlacementFramePolicy.mutationOrders.enumerated() {
+            let isFinalAttempt = index == PlacementFramePolicy.mutationOrders.count - 1
+            if try applyChecked(frame, to: window, anchor: anchor, reportConstraint: isFinalAttempt, order: order) { return }
         }
     }
     private func toggleFocus(_ window: AXWindow, screen: NSScreen) {

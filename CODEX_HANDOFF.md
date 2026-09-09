@@ -1,35 +1,41 @@
 # Codex Handoff
 
-Last updated: 2026-08-30
+Last updated: 2026-09-09
 
 ## Current objective
 
-No active implementation task. Focus / Restore now defaults to `0` in both layout
-modes and is merged into `main`.
+Fix false application-size constraints when placing a larger window into a lower
+screen region.
 
 ## Current state
 
-- The completed feature is on `main` at commit `a58ee83`.
-- Default keypad and number-row focus mappings are now `keypad0` and `digit0`.
-- Focus is recognized and displayed in both layout modes; combining it with grid
-  cells is invalid.
-- Existing configuration files must be updated manually because WeaWM deliberately
-  does not overwrite user configuration during upgrades.
+- Work is on `fix/placement-retry-order`, based on `main` at `e373443`.
+- Placement now tries `positionThenSize` first for cross-display settling, then
+  `sizeThenPosition` if the first result is constrained.
+- The motivating Ghostty case requested height 521 from a 580-point-tall window.
+  Moving it to the lower-region origin first temporarily extended it below the
+  display; selecting an upper region resized it, after which the lower placement
+  worked.
 - All 51 automated tests pass, `git diff --check` is clean, and the signed debug
-  app bundle builds successfully.
+  app builds successfully.
+- The untracked `design/` directory contains the user's overlay mockups and must
+  remain unmodified by this fix.
 
 ## Decisions to preserve
 
-- Preserve configurable focus mappings, but reject collisions with any of the nine
-  grid-cell mappings now that focus works in thirds mode.
+- Keep the first placement attempt move-first because it fixes stale geometry
+  after crossing displays.
+- Only report an application size constraint after both distinct mutation orders
+  fail.
 
 ## Open issues
 
-None recorded.
+Manual verification of the Ghostty lower-corner case remains.
 
 ## Next step
 
-Choose the next objective and replace this section when work begins.
+Ask the user to repeat the Ghostty lower-corner sequence with the branch build;
+if it passes, commit and merge as directed.
 
 ## Resume checklist
 

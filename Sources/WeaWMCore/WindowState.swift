@@ -6,8 +6,7 @@ public enum FocusAction: Equatable, Sendable { case expand(FocusState), restore(
 public enum FrameMutationOrder: Equatable, Sendable { case positionThenSize, sizeThenPosition }
 
 public enum PlacementFramePolicy {
-    public static let mutationOrder = FrameMutationOrder.positionThenSize
-    public static let maximumAttempts = 2
+    public static let mutationOrders: [FrameMutationOrder] = [.positionThenSize, .sizeThenPosition]
 }
 
 public enum FocusFramePolicy {
