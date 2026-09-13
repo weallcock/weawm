@@ -4,7 +4,7 @@ repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 configuration="${1:-debug}"
 case "$configuration" in debug|release) ;; *) echo "usage: $0 [debug|release]" >&2; exit 2;; esac
 cd "$repo_dir"
-swift build -c "$configuration"
+swift build -c "$configuration" --product WeaWM
 binary_path="$(swift build -c "$configuration" --show-bin-path)/WeaWM"
 app_dir="$repo_dir/build/WeaWM.app"
 if [[ "$app_dir" != "$repo_dir/build/WeaWM.app" ]]; then echo "Refusing unsafe build path: $app_dir" >&2; exit 1; fi

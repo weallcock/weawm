@@ -1,0 +1,359 @@
+import AppKit
+import ApplicationServices
+import Darwin
+import WeaWMCore
+
+private struct SplitMix64 {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var value = state
+        value = (value ^ (value >> 30)) &* 0xBF58476D1CE4E5B9
+        value = (value ^ (value >> 27)) &* 0x94D049BB133111EB
+        return value ^ (value >> 31)
+    }
+    mutating func index(upperBound: Int) -> Int { Int(next() % UInt64(upperBound)) }
+    mutating func shuffle<T>(_ values: inout [T]) {
+        guard values.count > 1 else { return }
+        for index in stride(from: values.count - 1, through: 1, by: -1) {
+            values.swapAt(index, self.index(upperBound: index + 1))
+        }
+    }
+}
+
+private struct Options {
+    var seed = UInt64(Date().timeIntervalSince1970 * 1_000)
+    var iterations = 25
+    var windowCount = 4
+    var displayIndex: Int?
+    var reportURL: URL?
+
+    static func parse(_ arguments: [String]) throws -> Self {
+        var result = Self(), index = 0
+        func integer(_ name: String) throws -> Int {
+            index += 1
+            guard index < arguments.count, let value = Int(arguments[index]) else { throw HarnessError.usage("Missing integer after \(name).") }
+            return value
+        }
+        while index < arguments.count {
+            switch arguments[index] {
+            case "--seed":
+                index += 1
+                guard index < arguments.count, let value = UInt64(arguments[index]) else { throw HarnessError.usage("Missing unsigned integer after --seed.") }
+                result.seed = value
+            case "--iterations": result.iterations = try integer("--iterations")
+            case "--windows": result.windowCount = try integer("--windows")
+            case "--display": result.displayIndex = try integer("--display")
+            case "--report":
+                index += 1
+                guard index < arguments.count else { throw HarnessError.usage("Missing path after --report.") }
+                result.reportURL = URL(fileURLWithPath: arguments[index])
+            case "--help", "-h": throw HarnessError.help
+            default: throw HarnessError.usage("Unknown argument: \(arguments[index])")
+            }
+            index += 1
+        }
+        guard result.iterations > 0, result.windowCount > 0 else { throw HarnessError.usage("Iterations and windows must be positive.") }
+        return result
+    }
+}
+
+private enum HarnessError: Error, CustomStringConvertible {
+    case help, usage(String), accessibility, weaWMNotRunning, display(Int), event(String), placement(String)
+    var description: String {
+        switch self {
+        case .help: return ""
+        case .usage(let message), .event(let message), .placement(let message): return message
+        case .accessibility: return "Grant Accessibility permission to WeaWM Placement Test, then run the command again."
+        case .weaWMNotRunning: return "The installed WeaWM application is not running. Start it before this test."
+        case .display(let index): return "Display index \(index) does not exist."
+        }
+    }
+}
+
+private struct PlacementCase {
+    let mode: LayoutMode
+    let digits: [Int]
+    let cells: Set<GridCell>
+    let divisions: Int
+    var name: String { "\(mode.rawValue):\(digits.map(String.init).joined(separator: ","))" }
+
+    static let all: [Self] = {
+        var result: [Self] = []
+        for minColumn in 0..<3 {
+            for maxColumn in minColumn..<3 {
+                for minRow in 0..<3 {
+                    for maxRow in minRow..<3 {
+                        let cells = Set((minRow...maxRow).flatMap { row in (minColumn...maxColumn).map { GridCell(column: $0, row: row) } })
+                        let digits = cells.map { $0.row * 3 + $0.column + 1 }.sorted()
+                        result.append(.init(mode: .thirds, digits: digits, cells: cells, divisions: 3))
+                    }
+                }
+            }
+        }
+        let halfDigits = [[1], [3], [7], [9], [1, 3], [1, 7], [3, 9], [7, 9]]
+        result += halfDigits.map { digits in
+            .init(mode: .half, digits: digits, cells: Set(digits.compactMap(GridCell.half)), divisions: 2)
+        }
+        return result
+    }()
+}
+
+private struct ModifierDescriptor {
+    let keyCode: CGKeyCode
+    let flag: CGEventFlags
+    let sideMask: UInt64
+}
+
+@MainActor
+private final class HarnessController: NSObject, NSApplicationDelegate {
+    private let options: Options
+    private var windows: [NSWindow] = []
+    private var random: SplitMix64
+    private var reportLines: [String] = []
+
+    init(options: Options) {
+        self.options = options
+        random = SplitMix64(seed: options.seed)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Task { @MainActor in
+            do {
+                try await run()
+                finish(status: 0)
+            } catch {
+                emit("FAIL seed=\(options.seed): \(error)")
+                finish(status: 1)
+            }
+        }
+    }
+
+    private func run() async throws {
+        guard AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) else { throw HarnessError.accessibility }
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: "com.allcock.WeaWM").isEmpty else { throw HarnessError.weaWMNotRunning }
+        let screens = NSScreen.screens
+        let display: NSScreen
+        if let index = options.displayIndex {
+            guard screens.indices.contains(index) else { throw HarnessError.display(index) }
+            display = screens[index]
+        } else {
+            display = screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? screens[0]
+        }
+        let displayIndex = screens.firstIndex(of: display) ?? 0
+        emit("START seed=\(options.seed) iterations=\(options.iterations) windows=\(options.windowCount) display=\(displayIndex) visibleFrame=\(NSStringFromRect(display.visibleFrame))")
+
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        createWindows(count: options.windowCount, on: display)
+        try await pause(milliseconds: 300)
+        guard windows.allSatisfy({ $0.screen == display }) else { throw HarnessError.placement("macOS placed a test window on a different display; aborting before input injection.") }
+
+        let configuration = try loadConfiguration()
+        var placements = PlacementCase.all
+        random.shuffle(&placements)
+        for iteration in 1...options.iterations {
+            if placements.isEmpty {
+                placements = PlacementCase.all
+                random.shuffle(&placements)
+            }
+            let windowIndex = random.index(upperBound: windows.count)
+            let placement = placements.removeLast()
+            let window = windows[windowIndex]
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            try await pause(milliseconds: 120)
+            guard NSApp.keyWindow === window, window.screen == display else { throw HarnessError.placement("Test window \(windowIndex) did not become key on the selected display.") }
+            let before = window.frame
+
+            var digits = placement.digits
+            random.shuffle(&digits)
+            if random.index(upperBound: 4) == 0 { digits.append(digits[random.index(upperBound: digits.count)]) }
+            try postGesture(mode: placement.mode, digits: digits, configuration: configuration)
+            let expected = try expectedFrame(for: placement, on: display, padding: configuration.padding)
+            let actual: NSRect
+            do { actual = try await waitForFrame(expected, window: window) }
+            catch {
+                throw HarnessError.placement("iteration=\(iteration) window=\(windowIndex) case=\(placement.name) before=\(NSStringFromRect(before)); \(error)")
+            }
+            emit("PASS iteration=\(iteration) window=\(windowIndex) case=\(placement.name) actual=\(NSStringFromRect(actual))")
+        }
+        emit("PASS seed=\(options.seed) completed=\(options.iterations)")
+    }
+
+    private func createWindows(count: Int, on screen: NSScreen) {
+        NSWindow.allowsAutomaticWindowTabbing = false
+        let visible = screen.visibleFrame
+        for index in 0..<count {
+            let offset = CGFloat(index * 28)
+            let frame = NSRect(x: visible.midX - 240 + offset, y: visible.midY - 160 - offset, width: 480, height: 320)
+            let window = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            window.title = "WeaWM Placement Test \(index + 1)"
+            window.minSize = NSSize(width: 100, height: 80)
+            window.maxSize = NSSize(width: 100_000, height: 100_000)
+            window.tabbingMode = .disallowed
+            window.collectionBehavior = [.moveToActiveSpace]
+            let label = NSTextField(labelWithString: "Seed \(options.seed) · Window \(index + 1)")
+            label.alignment = .center
+            label.frame = NSRect(x: 20, y: 20, width: 400, height: 24)
+            window.contentView?.addSubview(label)
+            window.setFrame(frame, display: true)
+            window.makeKeyAndOrderFront(nil)
+            windows.append(window)
+        }
+    }
+
+    private func loadConfiguration() throws -> AppConfiguration {
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/WeaWM/config.toml")
+        guard FileManager.default.fileExists(atPath: url.path) else { return .default }
+        return try ConfigurationParser.parse(String(contentsOf: url, encoding: .utf8))
+    }
+
+    private func expectedFrame(for placement: PlacementCase, on screen: NSScreen, padding: Double) throws -> NSRect {
+        let primaryTop = Double(NSScreen.screens.first?.frame.maxY ?? 0)
+        let visible = screen.visibleFrame
+        let usable = WMRect(x: visible.minX, y: visible.minY, width: visible.width, height: visible.height)
+        let usableAX = GridGeometry.appKitToAccessibility(usable, primaryScreenTop: primaryTop)
+        let axCells = GridGeometry.flippedRows(placement.cells, rows: placement.divisions)
+        let expectedAX = try GridGeometry.region(in: usableAX, columns: placement.divisions, rows: placement.divisions, cells: axCells, padding: padding)
+        let expectedAppKit = GridGeometry.accessibilityToAppKit(expectedAX, primaryScreenTop: primaryTop)
+        return NSRect(x: expectedAppKit.minX, y: expectedAppKit.minY, width: expectedAppKit.size.width, height: expectedAppKit.size.height)
+    }
+
+    private func waitForFrame(_ expected: NSRect, window: NSWindow) async throws -> NSRect {
+        for _ in 0..<40 {
+            let actual = window.frame
+            if close(actual, expected, tolerance: 2.0) { return actual }
+            try await pause(milliseconds: 50)
+        }
+        throw HarnessError.placement("frame mismatch expected=\(NSStringFromRect(expected)) actual=\(NSStringFromRect(window.frame))")
+    }
+
+    private func close(_ lhs: NSRect, _ rhs: NSRect, tolerance: CGFloat) -> Bool {
+        abs(lhs.minX - rhs.minX) <= tolerance && abs(lhs.minY - rhs.minY) <= tolerance &&
+            abs(lhs.width - rhs.width) <= tolerance && abs(lhs.height - rhs.height) <= tolerance
+    }
+
+    private func postGesture(mode: LayoutMode, digits: [Int], configuration: AppConfiguration) throws {
+        let modifiers = mode == .half ? configuration.halfModifiers : configuration.thirdsModifiers
+        let chord = try modifiers.map(modifierDescriptor).sorted { $0.keyCode < $1.keyCode }
+        var held: [ModifierDescriptor] = []
+        for modifier in chord {
+            held.append(modifier)
+            try postModifier(modifier, down: true, flags: flags(for: held))
+        }
+        let mapping = configuration.compact
+        for digit in digits {
+            guard let key = mapping.cells[digit] else { throw HarnessError.event("No compact mapping for cell \(digit).") }
+            let code = try keyCode(for: key)
+            try postKey(code, down: true, flags: flags(for: held))
+            try postKey(code, down: false, flags: flags(for: held))
+        }
+        for modifier in chord.reversed() {
+            held.removeAll { $0.keyCode == modifier.keyCode }
+            try postModifier(modifier, down: false, flags: flags(for: held))
+        }
+    }
+
+    private func flags(for modifiers: [ModifierDescriptor]) -> CGEventFlags {
+        modifiers.reduce(into: CGEventFlags()) { result, modifier in
+            result.insert(modifier.flag)
+            result = CGEventFlags(rawValue: result.rawValue | modifier.sideMask)
+        }
+    }
+
+    private func postModifier(_ modifier: ModifierDescriptor, down: Bool, flags: CGEventFlags) throws {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: modifier.keyCode, keyDown: down) else { throw HarnessError.event("Could not create modifier event.") }
+        event.type = .flagsChanged
+        event.flags = flags
+        event.post(tap: .cghidEventTap)
+    }
+
+    private func postKey(_ code: CGKeyCode, down: Bool, flags: CGEventFlags) throws {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else { throw HarnessError.event("Could not create key event.") }
+        event.flags = flags
+        event.post(tap: .cghidEventTap)
+    }
+
+    private func modifierDescriptor(_ modifier: PhysicalModifier) throws -> ModifierDescriptor {
+        switch modifier {
+        case .leftCommand, .command: return .init(keyCode: 55, flag: .maskCommand, sideMask: 1 << 3)
+        case .rightCommand: return .init(keyCode: 54, flag: .maskCommand, sideMask: 1 << 4)
+        case .leftOption, .option: return .init(keyCode: 58, flag: .maskAlternate, sideMask: 1 << 5)
+        case .rightOption: return .init(keyCode: 61, flag: .maskAlternate, sideMask: 1 << 6)
+        case .leftControl, .control: return .init(keyCode: 59, flag: .maskControl, sideMask: 1 << 0)
+        case .rightControl: return .init(keyCode: 62, flag: .maskControl, sideMask: 1 << 13)
+        case .leftShift, .shift: return .init(keyCode: 56, flag: .maskShift, sideMask: 1 << 1)
+        case .rightShift: return .init(keyCode: 60, flag: .maskShift, sideMask: 1 << 2)
+        }
+    }
+
+    private func keyCode(for key: PhysicalKey) throws -> CGKeyCode {
+        switch key {
+        case .keypad0: return 82
+        case .keypad1: return 83
+        case .keypad2: return 84
+        case .keypad3: return 85
+        case .keypad4: return 86
+        case .keypad5: return 87
+        case .keypad6: return 88
+        case .keypad7: return 89
+        case .keypad8: return 91
+        case .keypad9: return 92
+        case .digit0: return 29
+        case .digit1: return 18
+        case .digit2: return 19
+        case .digit3: return 20
+        case .digit4: return 21
+        case .digit5: return 23
+        case .digit6: return 22
+        case .digit7: return 26
+        case .digit8: return 28
+        case .digit9: return 25
+        default: throw HarnessError.event("Configured compact key \(key.rawValue) cannot drive a grid cell.")
+        }
+    }
+
+    private func pause(milliseconds: UInt64) async throws {
+        try await Task.sleep(nanoseconds: milliseconds * 1_000_000)
+    }
+
+    private func finish(status: Int32) {
+        for window in windows { window.close() }
+        windows.removeAll()
+        if let reportURL = options.reportURL {
+            do { try (reportLines.joined(separator: "\n") + "\n").write(to: reportURL, atomically: true, encoding: .utf8) }
+            catch { FileHandle.standardError.write(Data("Could not write report: \(error)\n".utf8)) }
+        }
+        fflush(stdout)
+        fflush(stderr)
+        exit(status)
+    }
+
+    private func emit(_ line: String) {
+        reportLines.append(line)
+        print(line)
+    }
+}
+
+private let usage = """
+Usage: ./scripts/run-placement-test.sh [options]
+  --seed N          Reproducible random seed (default: current time)
+  --iterations N    Number of placements (default: 25)
+  --windows N       Number of owned test windows (default: 4)
+  --display N       NSScreen index (default: screen containing the pointer)
+"""
+
+do {
+    let options = try Options.parse(Array(CommandLine.arguments.dropFirst()))
+    let application = NSApplication.shared
+    let controller = HarnessController(options: options)
+    application.delegate = controller
+    application.run()
+} catch HarnessError.help {
+    print(usage)
+} catch {
+    FileHandle.standardError.write(Data("\(error)\n\n\(usage)\n".utf8))
+    exit(2)
+}
