@@ -43,4 +43,12 @@ The test covers every valid filled thirds rectangle, supported half-mode corner/
 
 Use `./scripts/logs.sh` for unified application logs. WeaWM does not log window titles, document content, or keys typed outside its gesture.
 
+To check whether macOS Secure Event Input is currently enabled and identify its owning process, run:
+
+```bash
+./scripts/secure-input-owner.sh
+```
+
+The check is instantaneous. If the issue is transient, run it while input is being withheld; an earlier or later result cannot establish which process held Secure Event Input at the time.
+
 Known UI automation limits include TCC prompts, System Settings, the Core Graphics event-tap callback itself, application-specific minimum sizes, Dock/menu-bar configuration, Stage Manager, multiple Spaces, and physical monitor arrangements. Fail-open callback decisions are exhaustively tested behind fakes; live TCC revocation and OS-generated tap-disable notifications remain controlled manual checks.
