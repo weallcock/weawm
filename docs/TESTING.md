@@ -29,6 +29,14 @@ Start the installed WeaWM app, move the pointer to an empty desktop on the monit
 ./scripts/run-placement-test.sh --seed 12345 --iterations 100 --windows 6
 ```
 
+To repeat shuffled full-coverage cycles until you press a key in the foreground test application, use:
+
+```bash
+./scripts/run-placement-test.sh --seed 12345 --continuous --windows 6
+```
+
+Harness-generated events are marked and cannot stop the continuous run themselves. The physical stop key is consumed by the test application and is not treated as a WeaWM selection.
+
 The screen containing the pointer is selected by default. Pass `--display N` to select the `NSScreen.screens` index printed at startup. The application aborts before injecting input if any of its windows lands on a different display. The runner uses Launch Services so macOS attributes Accessibility access to **WeaWM Placement Test**, not the invoking terminal. On first use, grant that application when prompted and rerun the same command. Keep the reported seed to reproduce any failure.
 
 The test covers every valid filled thirds rectangle, supported half-mode corner/half placements, order-independent selection, and occasional duplicate selections. It deliberately does not open or close windows belonging to other applications. Focus / Restore, Secure Event Input, TCC revocation, application-specific constraints, and Space assignment remain manual tests.

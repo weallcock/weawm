@@ -28,6 +28,7 @@ private struct Options {
     var windowCount = 4
     var displayIndex: Int?
     var reportURL: URL?
+    var continuous = false
 
     static func parse(_ arguments: [String]) throws -> Self {
         var result = Self(), index = 0
@@ -45,6 +46,7 @@ private struct Options {
             case "--iterations": result.iterations = try integer("--iterations")
             case "--windows": result.windowCount = try integer("--windows")
             case "--display": result.displayIndex = try integer("--display")
+            case "--continuous": result.continuous = true
             case "--report":
                 index += 1
                 guard index < arguments.count else { throw HarnessError.usage("Missing path after --report.") }
@@ -112,6 +114,9 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
     private var windows: [NSWindow] = []
     private var random: SplitMix64
     private var reportLines: [String] = []
+    private var stopMonitor: Any?
+    private var stopRequested = false
+    private static let syntheticMarker: Int64 = 0x574541574D544553
 
     init(options: Options) {
         self.options = options
@@ -142,7 +147,8 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             display = screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? screens[0]
         }
         let displayIndex = screens.firstIndex(of: display) ?? 0
-        emit("START seed=\(options.seed) iterations=\(options.iterations) windows=\(options.windowCount) display=\(displayIndex) visibleFrame=\(NSStringFromRect(display.visibleFrame))")
+        let runLength = options.continuous ? "continuous" : String(options.iterations)
+        emit("START seed=\(options.seed) iterations=\(runLength) windows=\(options.windowCount) display=\(displayIndex) visibleFrame=\(NSStringFromRect(display.visibleFrame))")
 
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -153,7 +159,10 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         let configuration = try loadConfiguration()
         var placements = PlacementCase.all
         random.shuffle(&placements)
-        for iteration in 1...options.iterations {
+        installStopMonitor()
+        var iteration = 1
+        while options.continuous || iteration <= options.iterations {
+            if stopRequested { break }
             if placements.isEmpty {
                 placements = PlacementCase.all
                 random.shuffle(&placements)
@@ -178,8 +187,10 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
                 throw HarnessError.placement("iteration=\(iteration) window=\(windowIndex) case=\(placement.name) before=\(NSStringFromRect(before)); \(error)")
             }
             emit("PASS iteration=\(iteration) window=\(windowIndex) case=\(placement.name) actual=\(NSStringFromRect(actual))")
+            iteration += 1
         }
-        emit("PASS seed=\(options.seed) completed=\(options.iterations)")
+        let completed = iteration - 1
+        emit("PASS seed=\(options.seed) completed=\(completed)")
     }
 
     private func createWindows(count: Int, on screen: NSScreen) {
@@ -267,12 +278,14 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: modifier.keyCode, keyDown: down) else { throw HarnessError.event("Could not create modifier event.") }
         event.type = .flagsChanged
         event.flags = flags
+        event.setIntegerValueField(.eventSourceUserData, value: Self.syntheticMarker)
         event.post(tap: .cghidEventTap)
     }
 
     private func postKey(_ code: CGKeyCode, down: Bool, flags: CGEventFlags) throws {
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else { throw HarnessError.event("Could not create key event.") }
         event.flags = flags
+        event.setIntegerValueField(.eventSourceUserData, value: Self.syntheticMarker)
         event.post(tap: .cghidEventTap)
     }
 
@@ -320,6 +333,8 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
     }
 
     private func finish(status: Int32) {
+        if let stopMonitor { NSEvent.removeMonitor(stopMonitor) }
+        stopMonitor = nil
         for window in windows { window.close() }
         windows.removeAll()
         if let reportURL = options.reportURL {
@@ -335,6 +350,16 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         reportLines.append(line)
         print(line)
     }
+
+    private func installStopMonitor() {
+        guard options.continuous else { return }
+        stopMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == Self.syntheticMarker { return event }
+            self.stopRequested = true
+            return nil
+        }
+    }
 }
 
 private let usage = """
@@ -343,6 +368,7 @@ Usage: ./scripts/run-placement-test.sh [options]
   --iterations N    Number of placements (default: 25)
   --windows N       Number of owned test windows (default: 4)
   --display N       NSScreen index (default: screen containing the pointer)
+  --continuous      Repeat shuffled full-coverage cycles until a key is pressed
 """
 
 do {
