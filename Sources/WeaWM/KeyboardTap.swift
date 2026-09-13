@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import WeaWMCore
 
 final class KeyboardTap {
@@ -7,6 +8,7 @@ final class KeyboardTap {
     var resetHandler: ((DisableReason) -> Void)?
     var recoveryHandler: ((Bool) -> Void)?
     var canReenable: (() -> Bool)?
+    private let logger = Logger(subsystem: "com.allcock.WeaWM", category: "keyboard")
     private var tap: CFMachPort?; private var source: CFRunLoopSource?
     var isHealthy: Bool { guard let tap else { return false }; return CGEvent.tapIsEnabled(tap: tap) }
     func start() -> Bool {
@@ -16,7 +18,9 @@ final class KeyboardTap {
         tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: CGEventMask(mask), callback: { _, type, event, context in
             guard let context else { return Unmanaged.passUnretained(event) }; let owner = Unmanaged<KeyboardTap>.fromOpaque(context).takeUnretainedValue()
             if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                owner.recover(from: type == .tapDisabledByTimeout ? .timeout : .userInput)
+                let reason: DisableReason = type == .tapDisabledByTimeout ? .timeout : .userInput
+                owner.logger.error("Event tap disabled: \(String(describing: reason), privacy: .public)")
+                owner.recover(from: reason)
                 return Unmanaged.passUnretained(event)
             }
             guard let translated = owner.translate(type, event) else { owner.resetHandler?(.unexpectedEvent); return Unmanaged.passUnretained(event) }
@@ -33,7 +37,9 @@ final class KeyboardTap {
         resetHandler?(reason)
         guard canReenable?() == true, let tap else { recoveryHandler?(false); return }
         CGEvent.tapEnable(tap: tap, enable: true)
-        recoveryHandler?(CGEvent.tapIsEnabled(tap: tap))
+        let succeeded = CGEvent.tapIsEnabled(tap: tap)
+        logger.info("Event tap recovery succeeded=\(succeeded, privacy: .public)")
+        recoveryHandler?(succeeded)
     }
     private func translate(_ type: CGEventType, _ event: CGEvent) -> GestureEvent? {
         if type == .flagsChanged { return .flags(Self.physicalModifiers(event)) }
