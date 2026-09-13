@@ -48,18 +48,18 @@ public struct InputSafetyCoordinator: Sendable {
         }
 
         guard authorized else { return reset(notice: .accessibilityRequired) }
-        let cancellationEvent: Bool = {
-            if case .keyDown(let key) = event { return key == machine.cancel }
-            if case .flags(let modifiers) = event { return machine.cancel == .rightCommand && modifiers.contains(.rightCommand) }
-            return false
-        }()
-        // Cancellation must remain available even if the captured window closed;
-        // it is also the escape hatch that deliberately returns input to macOS.
-        if !cancellationEvent {
-            guard targetReady, targetIsValid() else { return reset(notice: .focusedWindowUnavailable) }
-        }
+        // The target was validated when the gesture armed. Do not make selection
+        // swallowing depend on repeated AX queries: applications can transiently
+        // reject those queries even though the captured window remains usable.
+        // Revalidate immediately before commit, while cancellation remains an
+        // unconditional escape hatch that deliberately returns input to macOS.
+        guard targetReady else { return reset() }
 
         let gestureEffects = machine.handle(event)
+        if gestureEffects.contains(where: { if case .commit = $0 { return true }; return false }),
+           !targetIsValid() {
+            return reset(notice: .focusedWindowUnavailable)
+        }
         var result = InputResult()
         for effect in gestureEffects {
             switch effect {

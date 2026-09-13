@@ -41,10 +41,18 @@ final class InputSafetyTests: XCTestCase {
         XCTAssertTrue(result.effects.contains(.dismissOverlay)); XCTAssertTrue(result.effects.contains(.releaseTarget))
     }
 
-    func testStaleTargetDuringSelectionResetsAndPassesCurrentEvent() {
+    func testTransientTargetValidationFailureDoesNotPassSelectionThrough() {
         var input = coordinator(); _ = activate(&input)
         let result = input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { false })
+        XCTAssertEqual(result.decision, .consume); XCTAssertNotNil(input.machine.active); XCTAssertTrue(input.overlayVisible); XCTAssertTrue(input.targetReady)
+    }
+
+    func testStaleTargetAtCommitResetsWithoutWindowOperation() {
+        var input = coordinator(); _ = activate(&input)
+        _ = input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { XCTFail(); return false })
+        let result = input.handle(.flags([]), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { false })
         XCTAssertEqual(result.decision, .resetAndPassThrough); XCTAssertNil(input.machine.active); XCTAssertFalse(input.overlayVisible); XCTAssertFalse(input.targetReady)
+        XCTAssertFalse(result.effects.contains { if case .commit = $0 { return true }; return false })
     }
 
     func testUnexpectedInputDefaultsToResetAndPassThrough() {
@@ -102,7 +110,8 @@ final class InputSafetyTests: XCTestCase {
         var input = coordinator(), operations = 0, state = WindowStateStore()
         let id = WindowID(pid: 1, token: 1), focus = WMRect(x: 5, y: 6, width: 7, height: 8)
         state.commitFocusAction(.expand(.init(restoreFrame: focus, displayID: 1)), for: id); _ = activate(&input)
-        let result = input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { false })
+        _ = input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { XCTFail(); return false })
+        let result = input.handle(.flags([]), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { false })
         for effect in result.effects { if case .commit = effect { operations += 1 } }
         XCTAssertEqual(operations, 0); XCTAssertEqual(state.focusState(for: id)?.restoreFrame, focus)
     }

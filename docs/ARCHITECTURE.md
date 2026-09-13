@@ -11,7 +11,7 @@
 - `OverlayController` and `HUDController` use nonactivating, mouse-transparent AppKit panels.
 - `AppController` coordinates effects, menu status, display selection, placement, focus size, and `SMAppService`.
 
-Event flow is: flags complete chord → pass the modifier event through → verify current authorization and tap health → capture and validate an AX window → arm the gesture → show the mode-specific overlay → collect a mathematical set → wait until every activation modifier is released → recheck authorization and target validity → validate/calculate → set AX size and position → read and compare with a 1.5-point tolerance → dismiss. Any failed precondition or unexpected transition resets and passes through.
+Event flow is: flags complete chord → pass the modifier event through → verify current authorization and tap health → capture and validate an AX window → arm the gesture → show the mode-specific overlay → collect a mathematical set → wait until every activation modifier is released → recheck authorization and target validity → validate/calculate → set AX size and position → read and compare with a 1.5-point tolerance → dismiss. Target validity is deliberately not queried for each selection key because some applications transiently reject AX queries; the captured target is revalidated immediately before commit instead. Any failed precondition or unexpected transition resets and passes through.
 
 AppKit screen frames use a bottom-left Y axis; Accessibility frames use a global top-left Y axis. Conversion is isolated in `GridGeometry` using the primary screen top and tested for screens above, below, and left. The supplied `NSScreen.visibleFrame` excludes menu bar and Dock.
 

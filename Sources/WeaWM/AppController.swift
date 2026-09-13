@@ -41,9 +41,19 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func handle(_ event: GestureEvent) -> InputDecision {
+        let started = CFAbsoluteTimeGetCurrent()
         var next = input!
         let result = next.handle(event, authorized: AccessibilityProvider.trusted, tapIsHealthy: keyboard.isHealthy, captureTarget: { [weak self] _ in self?.captureTarget() == true }, targetIsValid: { [weak self] in self?.target?.isValid() == true })
-        input = next; apply(result)
+        let elapsed = CFAbsoluteTimeGetCurrent() - started
+        if elapsed >= 0.05 {
+            logger.error("Slow event handling event=\(String(describing: event), privacy: .public) elapsed=\(elapsed, privacy: .public)s")
+        }
+        input = next
+        // A CGEvent tap must return promptly or macOS disables it and delivers
+        // subsequent keys to the foreground application. Keep the state change
+        // and consume/pass decision synchronous, but perform UI and AX effects
+        // on the next main-run-loop turn.
+        DispatchQueue.main.async { [weak self] in self?.apply(result) }
         return result.decision
     }
     private func captureTarget() -> Bool {

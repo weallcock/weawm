@@ -85,6 +85,13 @@ final class AXWindow {
     static var trusted: Bool { AXIsProcessTrusted() }
     static func prompt() { AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) }
     static func focusedWindow() throws -> AXWindow {
+        let started = CFAbsoluteTimeGetCurrent()
+        defer {
+            let elapsed = CFAbsoluteTimeGetCurrent() - started
+            if elapsed >= 0.05 {
+                logger.error("Slow focused-window capture elapsed=\(elapsed, privacy: .public)s")
+            }
+        }
         let system = AXUIElementCreateSystemWide()
         let focusedApp = element(kAXFocusedApplicationAttribute, from: system)
         let workspaceApp = NSWorkspace.shared.frontmostApplication.map { AXUIElementCreateApplication($0.processIdentifier) }
