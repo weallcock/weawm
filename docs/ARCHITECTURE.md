@@ -1,13 +1,15 @@
 # Architecture
 
+[Back to project overview](../README.md)
+
 - `WeaWMCore/GridGeometry` calculates shared rounded boundaries, validates arbitrary rectangular cell sets, applies padding, and converts AppKit/Accessibility coordinates.
 - `GestureMachine` explicitly tracks physical modifiers and keys, two-phase activation, sticky selection sets, temporary cancellation bypass, swallowing, and commit timing. A bypass passes all input through and rearms only after keyboard neutrality. `InputSafetyCoordinator` arms the machine only after authorization, tap-health, and target-capture checks, and makes pass-through the default callback decision. `HalfMode` applies the deliberate 2×2 supported-selection policy separately from generic rectangle validation.
 - `ConfigurationParser/Manager` provides dependency-free TOML-subset parsing, validation, first-run creation, and atomic reload.
-- `WindowStateStore` keeps independent in-memory undo and focus-size frames keyed by PID plus live AX object identity. Focus / Restore is a layout-independent operation, normally mapped to `0`. Ordinary placement moves a window into its target display region before resizing and retries once before reporting an application constraint.
+- `WindowStateStore` keeps independent in-memory focus-size frames keyed by PID plus live AX object identity. Focus / Restore is a layout-independent operation, normally mapped to `0`. Ordinary placement first moves then resizes so applications adopt the destination display. If that result is constrained, it retries by resizing then moving so an oversized intermediate frame cannot extend beyond a display edge. A constraint is reported only if both orders fail.
 - `KeyboardTap` uses a session event tap to observe side-specific flags and suppresses an event only for an explicit `consume` decision from a valid armed gesture. Tap-disable notifications reset application state before re-enable; stop and teardown disable, remove, and invalidate the tap.
-- `AccessibilityProvider/AXWindow` captures the focused movable window, sets size then position, reads the actual frame back, and isolates AX failures.
+- `AccessibilityProvider/AXWindow` captures the focused movable window, applies a requested mutation order, reads the actual frame back, and isolates AX failures.
 - `OverlayController` and `HUDController` use nonactivating, mouse-transparent AppKit panels.
-- `AppController` coordinates effects, menu status, display selection, placement, focus size, undo, and `SMAppService`.
+- `AppController` coordinates effects, menu status, display selection, placement, focus size, and `SMAppService`.
 
 Event flow is: flags complete chord → pass the modifier event through → verify current authorization and tap health → capture and validate an AX window → arm the gesture → show the mode-specific overlay → collect a mathematical set → wait until every activation modifier is released → recheck authorization and target validity → validate/calculate → set AX size and position → read and compare with a 1.5-point tolerance → dismiss. Any failed precondition or unexpected transition resets and passes through.
 

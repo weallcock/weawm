@@ -91,7 +91,18 @@ final class AppController: NSObject, NSApplicationDelegate {
         place(cells: Set(digits.compactMap(GridCell.keypad)), divisions: 3, window: window, screen: screen)
     }
     private func place(cells: Set<GridCell>, divisions: Int, window: AXWindow, screen: NSScreen) {
-        do { let old = try window.frame(), axCells = GridGeometry.flippedRows(cells, rows: divisions), desired = try GridGeometry.region(in: axVisibleFrame(screen), columns: divisions, rows: divisions, cells: axCells, padding: configManager.active.padding); try applyPlacementFrame(desired, to: window, anchor: anchor(for: axCells, divisions: divisions)); states.recordPlacement(for: window.id, previous: old) }
+        do {
+            let axCells = GridGeometry.flippedRows(cells, rows: divisions)
+            let desired = try GridGeometry.region(
+                in: axVisibleFrame(screen),
+                columns: divisions,
+                rows: divisions,
+                cells: axCells,
+                padding: configManager.active.padding
+            )
+            try applyPlacementFrame(desired, to: window, anchor: anchor(for: axCells, divisions: divisions))
+            states.clearFocus(for: window.id)
+        }
         catch GeometryError.paddingTooLarge { hud.show("Padding is too large for the selected region.") }
         catch { report(error) }
     }
@@ -131,7 +142,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func apply(_ frame: WMRect, to window: AXWindow) { do { try applyChecked(frame, to: window) } catch { report(error) } }
     @discardableResult private func applyChecked(_ desired: WMRect, to window: AXWindow, anchor: CGPoint = .zero, reportConstraint: Bool = true, order: FrameMutationOrder = .sizeThenPosition) throws -> Bool {
         let actual = try window.setFrame(desired, anchor: anchor, order: order)
-        let matches = abs(actual.minX-desired.minX) <= 1.5 && abs(actual.minY-desired.minY) <= 1.5 && abs(actual.size.width-desired.size.width) <= 1.5 && abs(actual.size.height-desired.size.height) <= 1.5
+        let matches = abs(actual.minX - desired.minX) <= 1.5
+            && abs(actual.minY - desired.minY) <= 1.5
+            && abs(actual.size.width - desired.size.width) <= 1.5
+            && abs(actual.size.height - desired.size.height) <= 1.5
         if !matches, reportConstraint {
             logger.info("Window frame constrained; desired=(\(desired.minX),\(desired.minY),\(desired.size.width),\(desired.size.height)) actual=(\(actual.minX),\(actual.minY),\(actual.size.width),\(actual.size.height))")
             hud.show("Window constrained by the application’s size limits.")

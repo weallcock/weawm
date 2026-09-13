@@ -38,6 +38,8 @@ final class AXWindow {
         }
         guard let sv = AXValueCreate(.cgSize, &size), AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sv) == .success else { try? restore(old); throw WindowError.notResizable }
         let constrained = try self.frame()
+        // Preserve the selected region's anchored edge when an application
+        // accepts a different size (for example, a terminal's cell increments).
         var point = CGPoint(
             x: frame.minX + (frame.size.width - constrained.size.width) * anchor.x,
             y: frame.minY + (frame.size.height - constrained.size.height) * anchor.y
@@ -51,6 +53,9 @@ final class AXWindow {
         if let pv = AXValueCreate(.cgPoint, &point) { AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pv) }
     }
     private static func windowToken(element: AXUIElement, pid: pid_t) -> UInt {
+        // AXUIElement identity is not stable across fresh lookups. Match its frame
+        // to the owning process's Core Graphics window so focus state remains
+        // attached to the same window; fall back to CFHash when no close match exists.
         var positionValue: CFTypeRef?, sizeValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionValue) == .success,
               AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeValue) == .success,

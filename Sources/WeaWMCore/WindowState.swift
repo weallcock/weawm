@@ -6,6 +6,10 @@ public enum FocusAction: Equatable, Sendable { case expand(FocusState), restore(
 public enum FrameMutationOrder: Equatable, Sendable { case positionThenSize, sizeThenPosition }
 
 public enum PlacementFramePolicy {
+    /// Moving first makes an application adopt a destination display before it
+    /// resizes. If the old size makes that intermediate position invalid, the
+    /// reverse order can still succeed once the first attempt established the
+    /// display. Only failure of both orders is a genuine reported constraint.
     public static let mutationOrders: [FrameMutationOrder] = [.positionThenSize, .sizeThenPosition]
 }
 
@@ -19,24 +23,21 @@ public enum FocusFramePolicy {
 }
 
 public struct WindowStateStore: Sendable {
-    private var undo: [WindowID: WMRect] = [:]
     private var focus: [WindowID: FocusState] = [:]
     public init() {}
-    public mutating func recordPlacement(for id: WindowID, previous: WMRect) { undo[id] = previous; focus[id] = nil }
-    public func undoFrame(for id: WindowID) -> WMRect? { undo[id] }
-    public mutating func beginFocus(for id: WindowID, frame: WMRect, displayID: UInt32) { if focus[id] == nil { focus[id] = .init(restoreFrame: frame, displayID: displayID) } }
-    public mutating func takeFocusRestore(for id: WindowID) -> FocusState? { focus.removeValue(forKey: id) }
-    public mutating func toggleFocus(for id: WindowID, currentFrame: WMRect, displayID: UInt32) -> FocusAction {
-        if let saved = focus.removeValue(forKey: id) { return .restore(saved) }
-        focus[id] = .init(restoreFrame: currentFrame, displayID: displayID)
-        return .expand(.init(restoreFrame: currentFrame, displayID: displayID))
-    }
+    public mutating func clearFocus(for id: WindowID) { focus[id] = nil }
+
     public func preparedFocusAction(for id: WindowID, currentFrame: WMRect, displayID: UInt32) -> FocusAction {
         focus[id].map(FocusAction.restore) ?? .expand(.init(restoreFrame: currentFrame, displayID: displayID))
     }
+
     public mutating func commitFocusAction(_ action: FocusAction, for id: WindowID) {
-        switch action { case .expand(let saved): focus[id] = saved; case .restore: focus[id] = nil }
+        switch action {
+        case .expand(let saved): focus[id] = saved
+        case .restore: focus[id] = nil
+        }
     }
+
     public func focusState(for id: WindowID) -> FocusState? { focus[id] }
-    public mutating func remove(_ id: WindowID) { undo[id] = nil; focus[id] = nil }
+    public mutating func remove(_ id: WindowID) { focus[id] = nil }
 }

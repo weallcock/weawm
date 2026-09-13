@@ -98,13 +98,13 @@ final class InputSafetyTests: XCTestCase {
         XCTAssertNil(input.machine.active)
     }
 
-    func testFailureEffectsCannotMutateWindowOrHistory() {
+    func testFailureEffectsCannotMutateWindowOrFocusState() {
         var input = coordinator(), operations = 0, state = WindowStateStore()
-        let id = WindowID(pid: 1, token: 1), undo = WMRect(x: 1, y: 2, width: 3, height: 4), focus = WMRect(x: 5, y: 6, width: 7, height: 8)
-        state.recordPlacement(for: id, previous: undo); state.beginFocus(for: id, frame: focus, displayID: 1); _ = activate(&input)
+        let id = WindowID(pid: 1, token: 1), focus = WMRect(x: 5, y: 6, width: 7, height: 8)
+        state.commitFocusAction(.expand(.init(restoreFrame: focus, displayID: 1)), for: id); _ = activate(&input)
         let result = input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { false })
         for effect in result.effects { if case .commit = effect { operations += 1 } }
-        XCTAssertEqual(operations, 0); XCTAssertEqual(state.undoFrame(for: id), undo); XCTAssertEqual(state.focusState(for: id)?.restoreFrame, focus)
+        XCTAssertEqual(operations, 0); XCTAssertEqual(state.focusState(for: id)?.restoreFrame, focus)
     }
 
     func testShutdownClearsStateAndLeavesTapUnhealthy() {

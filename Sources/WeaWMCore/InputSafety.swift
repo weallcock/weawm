@@ -53,6 +53,8 @@ public struct InputSafetyCoordinator: Sendable {
             if case .flags(let modifiers) = event { return machine.cancel == .rightCommand && modifiers.contains(.rightCommand) }
             return false
         }()
+        // Cancellation must remain available even if the captured window closed;
+        // it is also the escape hatch that deliberately returns input to macOS.
         if !cancellationEvent {
             guard targetReady, targetIsValid() else { return reset(notice: .focusedWindowUnavailable) }
         }

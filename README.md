@@ -14,10 +14,10 @@ Default half mode is Left Command + Left Option. Its corner keys are sticky and 
 7 | 9
 1 | 3
 
-5  Focus / Restore
+0  Focus / Restore
 ```
 
-A single corner selects that quarter. Adjacent pairs select a half: `7 9` upper, `1 3` lower, `7 1` left, and `9 3` right. Order is irrelevant and duplicate presses have no effect. Diagonals, any three corners, all four corners, and `5` combined with a corner are invalid. Use `5` alone to toggle focus size. Keys `2`, `4`, `6`, and `8` are ignored and swallowed during an active half-mode gesture; if no recognized key is selected, releasing the chord silently does nothing.
+A single corner selects that quarter. Adjacent pairs select a half: `7 9` upper, `1 3` lower, `7 1` left, and `9 3` right. Order is irrelevant and duplicate presses have no effect. Diagonals, any three corners, all four corners, and `0` combined with a corner are invalid. Use `0` alone to toggle focus size. Keys `2`, `4`, `6`, and `8` are ignored and swallowed during an active half-mode gesture; if no recognized key is selected, releasing the chord silently does nothing.
 
 Default thirds mode is Left Command + Left Control. Keys are sticky and additive:
 
@@ -33,10 +33,12 @@ In either layout mode, `0` Focus / Restore saves the exact frame, expands to the
 
 The transparent, nonactivating overlay shows a dedicated 2×2 corner grid in half mode, including combined selections, invalidity, pending Focus / Restore, and cancellation. The thirds overlay remains a 3×3 grid. The overlay can be disabled. Errors use a transient nonmodal HUD.
 
-Both keypad (`keypad1`…`keypad9`) and MacBook number-row (`digit1`…`digit9`) input are supported. The overlay shows both configured physical keys for each conceptual cell. See [CONFIGURATION.md](CONFIGURATION.md).
+Both keypad (`keypad1`…`keypad9`) and MacBook number-row (`digit1`…`digit9`) input are supported. The overlay shows both configured physical keys for each conceptual cell. See [Configuration](docs/CONFIGURATION.md).
 
 ## Privacy and limits
 
-WeaWM has no telemetry and makes no network requests. It does not log typed keys, titles, or document data. Version 1 does not provide monitor/Space movement, animations, native full-screen control, or persistent window state. Stage Manager is best effort. Some applications constrain accessible frames. Shortcut conflicts outside WeaWM cannot be exhaustively detected.
+WeaWM has no telemetry and makes no network requests. It does not log typed keys, titles, or document data. Version 0.1 does not provide monitor/Space movement, animations, native full-screen control, or persistent window state. Stage Manager is best effort. Some applications constrain accessible frames. Shortcut conflicts outside WeaWM cannot be exhaustively detected.
 
-See [INSTALL.md](INSTALL.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [MANUAL_TEST_PLAN.md](MANUAL_TEST_PLAN.md).
+WeaWM is a personal project provided as-is, without support, maintenance, compatibility, or response-time commitments. See the [MIT License](LICENSE) for the warranty and liability terms.
+
+See [Installation](docs/INSTALL.md), [Architecture](docs/ARCHITECTURE.md), [Testing](docs/TESTING.md), and the [Manual Test Plan](docs/MANUAL_TEST_PLAN.md).

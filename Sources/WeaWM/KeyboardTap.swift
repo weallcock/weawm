@@ -42,11 +42,25 @@ final class KeyboardTap {
         return type == .keyDown ? .keyDown(key) : .keyUp(key)
     }
     private static func physicalModifiers(_ event: CGEvent) -> Set<PhysicalModifier> {
-        var result: Set<PhysicalModifier> = []; let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode)), down = event.flags
-        let pairs: [(CGKeyCode, PhysicalModifier, CGEventFlags)] = [(55,.leftCommand,.maskCommand),(54,.rightCommand,.maskCommand),(58,.leftOption,.maskAlternate),(61,.rightOption,.maskAlternate),(59,.leftControl,.maskControl),(62,.rightControl,.maskControl),(56,.leftShift,.maskShift),(60,.rightShift,.maskShift)]
-        // Query combined flags, retaining already-held sides from the event's keyboard type is impossible; CGEventSource provides side bits.
+        var result: Set<PhysicalModifier> = []
+        let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+        let down = event.flags
+        let pairs: [(CGKeyCode, PhysicalModifier, CGEventFlags)] = [
+            (55, .leftCommand, .maskCommand), (54, .rightCommand, .maskCommand),
+            (58, .leftOption, .maskAlternate), (61, .rightOption, .maskAlternate),
+            (59, .leftControl, .maskControl), (62, .rightControl, .maskControl),
+            (56, .leftShift, .maskShift), (60, .rightShift, .maskShift)
+        ]
+        // Public CGEventFlags expose aggregate modifiers, while their raw value
+        // also carries the legacy device-side bits emitted by flagsChanged. The
+        // keycode pairs below retain the side of the modifier currently changing.
         let sideFlags = down.rawValue
-        let sideMasks: [(UInt64, PhysicalModifier)] = [(1<<3,.leftCommand),(1<<4,.rightCommand),(1<<1,.leftShift),(1<<2,.rightShift),(1<<0,.leftControl),(1<<13,.rightControl),(1<<5,.leftOption),(1<<6,.rightOption)]
+        let sideMasks: [(UInt64, PhysicalModifier)] = [
+            (1 << 3, .leftCommand), (1 << 4, .rightCommand),
+            (1 << 1, .leftShift), (1 << 2, .rightShift),
+            (1 << 0, .leftControl), (1 << 13, .rightControl),
+            (1 << 5, .leftOption), (1 << 6, .rightOption)
+        ]
         for (mask, modifier) in sideMasks where sideFlags & mask != 0 { result.insert(modifier) }
         for (keyCode, modifier, flag) in pairs where code == keyCode && down.contains(flag) { result.insert(modifier) }
         if down.contains(.maskCommand) { result.insert(.command) }

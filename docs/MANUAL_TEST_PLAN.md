@@ -1,5 +1,7 @@
 # Manual Test Plan
 
+[Back to project overview](../README.md)
+
 Record macOS version, WeaWM commit/signing identity, keyboard, display arrangement, Dock/menu-bar settings, and Stage Manager state. For each placement confirm the local **visible** frame is used, padding is correct, there is no animation/focus theft, and constrained windows produce a HUD.
 
 ## Applications and windows
@@ -8,14 +10,14 @@ Record macOS version, WeaWM commit/signing identity, keyboard, display arrangeme
 - Terminal and Ghostty: repeat placements; exercise minimum-size constraints.
 - Finder and System Settings: ordinary windows and panes; confirm no crash on unusual AX hierarchies.
 - Fixed-size dialog/sheet/transient panel and a minimized window: expect specific nonmovable/nonresizable/no-window behavior.
-- Two windows from one application: verify undo and focus-size state remain independent and focus does not retarget mid-gesture.
+- Two windows from one application: verify focus-size state remains independent and focus does not retarget mid-gesture.
 - Select the desktop/no window: expect “No movable window is focused…” without overlay.
 - Quit a targeted app during a gesture and try a nonresponding app: expect stale/timeout handling without crash.
 
 ## Input and UI
 
 - Physical keypad and MacBook number row: verify distinct mappings; sticky half corners; `0` Focus / Restore in both half and thirds modes; ignored/swallowed half-mode `2`, `4`, `5`, `6`, and `8`; side-specific left activation modifiers; immediate Right Command bypass; and modifier release/re-press behavior.
-- In half mode, verify diagonals, every three-corner set, focus plus a corner, and all four corners leave the frame and history unchanged. Confirm all four corners specifically instruct using `5`; an unrecognized-only gesture should be silent.
+- In half mode, verify diagonals, every three-corner set, focus plus a corner, and all four corners leave the frame and history unchanged. Confirm all four corners specifically instruct using the configured Focus / Restore key; an unrecognized-only gesture should be silent.
 - Confirm the half overlay is a 2×2 `7 9 / 1 3` grid, joins adjacent selections visually, marks invalid selections, shows pending Focus / Restore outside the grid, never activates, ignores clicks, preserves focus, and disappears on release. Confirm the thirds overlay remains unchanged. Disable overlay and HUD separately.
 - Confirm menu status while Accessibility is granted, denied, and revoked while running; dismiss onboarding, recheck without restart, and ensure prompts do not loop intrusively.
 - With a mouse-accessible recovery path available, confirm an unapproved build never shows the overlay or consumes the activation event or later typing. Revoke Accessibility while idle and while an overlay is visible; input must pass through, the overlay must disappear, and no window/history/focus state may change.
@@ -32,7 +34,7 @@ Record macOS version, WeaWM commit/signing identity, keyboard, display arrangeme
 - Test Retina and non-Retina displays if available.
 - With Stage Manager off/on, test visible windows in current sets. Record macOS repositioning; WeaWM must not manipulate sets or fight constraints.
 - Use multiple Spaces and native-full-screen Spaces; manage only accessible windows in the current Space and confirm WeaWM never moves between Spaces or enters/exits native full screen.
-- Test the requested three-display arrangement: Mac display on a stand; landscape display above and roughly centered; portrait display right with its bottom roughly aligned to the Mac display bottom. On each display, focus an existing window and test edge halves, all thirds, full focus size, and restore. Confirm that negative/positive origins and each monitor's menu-bar/Dock-adjusted visible frame are respected. Version 1 does not move windows between these monitors.
+- Test the requested three-display arrangement: Mac display on a stand; landscape display above and roughly centered; portrait display right with its bottom roughly aligned to the Mac display bottom. On each display, focus an existing window and test edge halves, all thirds, full focus size, and restore. Confirm that negative/positive origins and each monitor's menu-bar/Dock-adjusted visible frame are respected. Version 0.1 does not move windows between these monitors.
 
 ## Installation lifecycle
 
