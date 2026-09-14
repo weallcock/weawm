@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Darwin
+import IOKit
 import WeaWMCore
 
 private struct SplitMix64 {
@@ -62,7 +63,7 @@ private struct Options {
 }
 
 private enum HarnessError: Error, CustomStringConvertible {
-    case help, usage(String), accessibility, weaWMNotRunning, display(Int), event(String), placement(String)
+    case help, usage(String), accessibility, weaWMNotRunning, display(Int), event(String), placement(String), sessionInterrupted
     var description: String {
         switch self {
         case .help: return ""
@@ -70,6 +71,7 @@ private enum HarnessError: Error, CustomStringConvertible {
         case .accessibility: return "Grant Accessibility permission to WeaWM Placement Test, then run the command again."
         case .weaWMNotRunning: return "The installed WeaWM application is not running. Start it before this test."
         case .display(let index): return "Display index \(index) does not exist."
+        case .sessionInterrupted: return "The login session became inactive during placement."
         }
     }
 }
@@ -113,9 +115,12 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
     private let options: Options
     private var windows: [NSWindow] = []
     private var random: SplitMix64
-    private var reportLines: [String] = []
+    private var reportHandle: FileHandle?
     private var stopMonitor: Any?
     private var stopRequested = false
+    private var sessionPaused = false
+    private var reportedSecureInputOwner: pid_t?
+    private var sessionObservers: [NSObjectProtocol] = []
     private static let syntheticMarker: Int64 = 0x574541574D544553
 
     init(options: Options) {
@@ -153,6 +158,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         createWindows(count: options.windowCount, on: display)
+        installSessionObservers()
         try await pause(milliseconds: 300)
         guard windows.allSatisfy({ $0.screen == display }) else { throw HarnessError.placement("macOS placed a test window on a different display; aborting before input injection.") }
 
@@ -170,23 +176,35 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             let windowIndex = random.index(upperBound: windows.count)
             let placement = placements.removeLast()
             let window = windows[windowIndex]
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            try await pause(milliseconds: 120)
-            guard NSApp.keyWindow === window, window.screen == display else { throw HarnessError.placement("Test window \(windowIndex) did not become key on the selected display.") }
-            let before = window.frame
+            var completed = false
+            while !completed {
+                try await waitForActiveSession(display: display)
+                if stopRequested { break }
+                window.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+                try await pause(milliseconds: 120)
+                guard NSApp.keyWindow === window, window.screen == display else { throw HarnessError.placement("Test window \(windowIndex) did not become key on the selected display.") }
+                let before = window.frame
 
-            var digits = placement.digits
-            random.shuffle(&digits)
-            if random.index(upperBound: 4) == 0 { digits.append(digits[random.index(upperBound: digits.count)]) }
-            try postGesture(mode: placement.mode, digits: digits, configuration: configuration)
-            let expected = try expectedFrame(for: placement, on: display, padding: configuration.padding)
-            let actual: NSRect
-            do { actual = try await waitForFrame(expected, window: window) }
-            catch {
-                throw HarnessError.placement("iteration=\(iteration) window=\(windowIndex) case=\(placement.name) before=\(NSStringFromRect(before)); \(error)")
+                var digits = placement.digits
+                random.shuffle(&digits)
+                if random.index(upperBound: 4) == 0 { digits.append(digits[random.index(upperBound: digits.count)]) }
+                try postGesture(mode: placement.mode, digits: digits, configuration: configuration)
+                let expected = try expectedFrame(for: placement, on: display, padding: configuration.padding)
+                do {
+                    let actual = try await waitForFrame(expected, window: window)
+                    emit("PASS iteration=\(iteration) window=\(windowIndex) case=\(placement.name) actual=\(NSStringFromRect(actual))")
+                    completed = true
+                } catch HarnessError.sessionInterrupted {
+                    emit("PAUSE iteration=\(iteration) session inactive; placement will be retried after unlock")
+                    try await waitForActiveSession(display: display)
+                    try cancelGesture(configuration: configuration)
+                    try await pause(milliseconds: 150)
+                } catch {
+                    throw HarnessError.placement("iteration=\(iteration) window=\(windowIndex) case=\(placement.name) before=\(NSStringFromRect(before)); \(error)")
+                }
             }
-            emit("PASS iteration=\(iteration) window=\(windowIndex) case=\(placement.name) actual=\(NSStringFromRect(actual))")
+            if stopRequested { break }
             iteration += 1
         }
         let completed = iteration - 1
@@ -234,6 +252,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
 
     private func waitForFrame(_ expected: NSRect, window: NSWindow) async throws -> NSRect {
         for _ in 0..<40 {
+            if sessionPaused || secureInputOwnerPID() != nil { throw HarnessError.sessionInterrupted }
             let actual = window.frame
             if close(actual, expected, tolerance: 2.0) { return actual }
             try await pause(milliseconds: 50)
@@ -314,6 +333,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         case .keypad7: return 89
         case .keypad8: return 91
         case .keypad9: return 92
+        case .keypadEnter: return 76
         case .digit0: return 29
         case .digit1: return 18
         case .digit2: return 19
@@ -324,7 +344,9 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         case .digit7: return 26
         case .digit8: return 28
         case .digit9: return 25
-        default: throw HarnessError.event("Configured compact key \(key.rawValue) cannot drive a grid cell.")
+        case .return: return 36
+        case .rightCommand: return 54
+        case .escape: return 53
         }
     }
 
@@ -335,20 +357,33 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
     private func finish(status: Int32) {
         if let stopMonitor { NSEvent.removeMonitor(stopMonitor) }
         stopMonitor = nil
+        for observer in sessionObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        sessionObservers.removeAll()
         for window in windows { window.close() }
         windows.removeAll()
-        if let reportURL = options.reportURL {
-            do { try (reportLines.joined(separator: "\n") + "\n").write(to: reportURL, atomically: true, encoding: .utf8) }
-            catch { FileHandle.standardError.write(Data("Could not write report: \(error)\n".utf8)) }
-        }
+        try? reportHandle?.close()
+        reportHandle = nil
         fflush(stdout)
         fflush(stderr)
         exit(status)
     }
 
     private func emit(_ line: String) {
-        reportLines.append(line)
         print(line)
+        guard let reportURL = options.reportURL else { return }
+        do {
+            let data = Data((line + "\n").utf8)
+            if let reportHandle {
+                try reportHandle.write(contentsOf: data)
+                try reportHandle.synchronize()
+            } else {
+                try data.write(to: reportURL, options: .atomic)
+                reportHandle = try FileHandle(forWritingTo: reportURL)
+                try reportHandle?.seekToEnd()
+            }
+        } catch {
+            FileHandle.standardError.write(Data("Could not update report: \(error)\n".utf8))
+        }
     }
 
     private func installStopMonitor() {
@@ -356,8 +391,70 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         stopMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == Self.syntheticMarker { return event }
-            self.stopRequested = true
-            return nil
+            if event.keyCode == 53 {
+                self.stopRequested = true
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func installSessionObservers() {
+        let center = NSWorkspace.shared.notificationCenter
+        sessionObservers.append(center.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sessionPaused = true }
+        })
+        sessionObservers.append(center.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sessionPaused = false }
+        })
+    }
+
+    private func waitForActiveSession(display: NSScreen) async throws {
+        while !stopRequested {
+            if sessionPaused {
+                try await pause(milliseconds: 250)
+                continue
+            }
+            if let owner = secureInputOwnerPID() {
+                if reportedSecureInputOwner != owner {
+                    emit("PAUSE Secure Event Input owner PID=\(owner); waiting for release")
+                    reportedSecureInputOwner = owner
+                }
+                try await pause(milliseconds: 250)
+                continue
+            }
+            if let previous = reportedSecureInputOwner {
+                emit("RESUME Secure Event Input released by PID=\(previous)")
+                reportedSecureInputOwner = nil
+            }
+            break
+        }
+        guard windows.allSatisfy({ $0.screen == display }) else {
+            throw HarnessError.placement("A test window moved to a different display while the login session was inactive.")
+        }
+    }
+
+    private func secureInputOwnerPID() -> pid_t? {
+        let root = IORegistryGetRootEntry(kIOMainPortDefault)
+        guard root != 0 else { return nil }
+        defer { IOObjectRelease(root) }
+        guard let property = IORegistryEntryCreateCFProperty(root, "IOConsoleUsers" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue(),
+              let sessions = property as? [[String: Any]] else { return nil }
+        for session in sessions where (session["kCGSSessionOnConsoleKey"] as? Bool) == true {
+            if let number = session["kCGSSessionSecureInputPID"] as? NSNumber { return number.int32Value }
+        }
+        return nil
+    }
+
+    private func cancelGesture(configuration: AppConfiguration) throws {
+        if configuration.cancelKey == .rightCommand {
+            let modifier = try modifierDescriptor(.rightCommand)
+            try postModifier(modifier, down: true, flags: flags(for: [modifier]))
+            try postModifier(modifier, down: false, flags: [])
+        } else {
+            let code = try keyCode(for: configuration.cancelKey)
+            try postKey(code, down: true, flags: [])
+            try postKey(code, down: false, flags: [])
         }
     }
 }
@@ -368,7 +465,7 @@ Usage: ./scripts/run-placement-test.sh [options]
   --iterations N    Number of placements (default: 25)
   --windows N       Number of owned test windows (default: 4)
   --display N       NSScreen index (default: screen containing the pointer)
-  --continuous      Repeat shuffled full-coverage cycles until a key is pressed
+  --continuous      Repeat shuffled full-coverage cycles until Escape is pressed
 """
 
 do {

@@ -29,13 +29,15 @@ Start the installed WeaWM app, move the pointer to an empty desktop on the monit
 ./scripts/run-placement-test.sh --seed 12345 --iterations 100 --windows 6
 ```
 
-To repeat shuffled full-coverage cycles until you press a key in the foreground test application, use:
+To repeat shuffled full-coverage cycles until you press Escape in the foreground test application, use:
 
 ```bash
 ./scripts/run-placement-test.sh --seed 12345 --continuous --windows 6
 ```
 
-Harness-generated events are marked and cannot stop the continuous run themselves. The physical stop key is consumed by the test application and is not treated as a WeaWM selection.
+Harness-generated events are marked and cannot stop the continuous run themselves. Escape is consumed by the test application and is not treated as a WeaWM selection. Locking or otherwise deactivating the login session pauses the harness; any in-flight placement is cancelled and retried after unlock and display revalidation. Secure Event Input also pauses the harness, with its owner PID recorded in the log, because macOS withholds selection keys from WeaWM while it is active.
+
+Each run writes progress immediately to `build/WeaWMPlacementTest.log`. If that file already exists, the runner warns and waits ten seconds before the test application overwrites it, giving you time to press Control-C and preserve the previous log. Only the latest run is retained automatically, so log growth is bounded by a single run.
 
 The screen containing the pointer is selected by default. Pass `--display N` to select the `NSScreen.screens` index printed at startup. The application aborts before injecting input if any of its windows lands on a different display. The runner uses Launch Services so macOS attributes Accessibility access to **WeaWM Placement Test**, not the invoking terminal. On first use, grant that application when prompted and rerun the same command. Keep the reported seed to reproduce any failure.
 
