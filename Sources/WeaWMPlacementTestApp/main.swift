@@ -183,6 +183,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
                 window.makeKeyAndOrderFront(nil)
                 NSApp.activate(ignoringOtherApps: true)
                 try await pause(milliseconds: 120)
+                if stopRequested { break }
                 guard NSApp.keyWindow === window, window.screen == display else { throw HarnessError.placement("Test window \(windowIndex) did not become key on the selected display.") }
                 let before = window.frame
 
@@ -388,14 +389,11 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
 
     private func installStopMonitor() {
         guard options.continuous else { return }
-        stopMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        stopMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
             guard let self else { return event }
             if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == Self.syntheticMarker { return event }
-            if event.keyCode == 53 {
-                self.stopRequested = true
-                return nil
-            }
-            return event
+            self.stopRequested = true
+            return nil
         }
     }
 
@@ -465,7 +463,7 @@ Usage: ./scripts/run-placement-test.sh [options]
   --iterations N    Number of placements (default: 25)
   --windows N       Number of owned test windows (default: 4)
   --display N       NSScreen index (default: screen containing the pointer)
-  --continuous      Repeat shuffled full-coverage cycles until Escape is pressed
+  --continuous      Repeat shuffled full-coverage cycles until any physical key is pressed
 """
 
 do {

@@ -29,13 +29,13 @@ Start the installed WeaWM app, move the pointer to an empty desktop on the monit
 ./scripts/run-placement-test.sh --seed 12345 --iterations 100 --windows 6
 ```
 
-To repeat shuffled full-coverage cycles until you press Escape in the foreground test application, use:
+To repeat shuffled full-coverage cycles until you press any physical key in the foreground test application, use:
 
 ```bash
 ./scripts/run-placement-test.sh --seed 12345 --continuous --windows 6
 ```
 
-Harness-generated events are marked and cannot stop the continuous run themselves. Escape is consumed by the test application and is not treated as a WeaWM selection. Locking or otherwise deactivating the login session pauses the harness; any in-flight placement is cancelled and retried after unlock and display revalidation. Secure Event Input also pauses the harness, with its owner PID recorded in the log, because macOS withholds selection keys from WeaWM while it is active.
+Harness-generated events are marked and cannot stop the continuous run themselves. The stopping key is consumed by the test application; physical modifier changes also stop the run. Locking or otherwise deactivating the login session pauses the harness; any in-flight placement is cancelled and retried after unlock and display revalidation. Secure Event Input also pauses the harness, with its owner PID recorded in the log, because macOS withholds selection keys from WeaWM while it is active.
 
 Each run writes progress immediately to `build/WeaWMPlacementTest.log`. If that file already exists, the runner warns and waits ten seconds before the test application overwrites it, giving you time to press Control-C and preserve the previous log. Only the latest run is retained automatically, so log growth is bounded by a single run.
 
