@@ -8,7 +8,12 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let logger = Logger(subsystem: "com.allcock.WeaWM", category: "application")
     private let keyboard = KeyboardTap(), overlay = OverlayController(), hud = HUDController()
     private var configManager: ConfigurationManager!; private var input: InputSafetyCoordinator!; private var states = WindowStateStore()
-    private var target: AXWindow?; private var targetScreen: NSScreen?; private var statusItem: NSStatusItem!; private var permissionTimer: Timer?
+    private struct TargetContext {
+        let window: AXWindow
+        let screen: NSScreen
+    }
+    private var deferredEffects = DeferredInputEffects<TargetContext>()
+    private var statusItem: NSStatusItem!; private var permissionTimer: Timer?
     private var overlayEnabled = true
     private var onboardingShown = false
 
@@ -43,7 +48,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func handle(_ event: GestureEvent) -> InputDecision {
         let started = CFAbsoluteTimeGetCurrent()
         var next = input!
-        let result = next.handle(event, authorized: AccessibilityProvider.trusted, tapIsHealthy: keyboard.isHealthy, captureTarget: { [weak self] _ in self?.captureTarget() == true }, targetIsValid: { [weak self] in self?.target?.isValid() == true })
+        let result = next.handle(event, authorized: AccessibilityProvider.trusted, tapIsHealthy: keyboard.isHealthy, captureTarget: { [weak self] _ in self?.captureTarget() == true }, targetIsValid: { [weak self] in self?.deferredEffects.target?.window.isValid() == true })
         let elapsed = CFAbsoluteTimeGetCurrent() - started
         if elapsed >= 0.05 {
             logger.error("Slow event handling event=\(String(describing: event), privacy: .public) elapsed=\(elapsed, privacy: .public)s")
@@ -53,27 +58,39 @@ final class AppController: NSObject, NSApplicationDelegate {
         // subsequent keys to the foreground application. Keep the state change
         // and consume/pass decision synchronous, but perform UI and AX effects
         // on the next main-run-loop turn.
-        DispatchQueue.main.async { [weak self] in self?.apply(result) }
+        let batch = deferredEffects.prepare(result)
+        if !result.effects.isEmpty {
+            DispatchQueue.main.async { [weak self] in self?.apply(batch) }
+        }
         return result.decision
     }
     private func captureTarget() -> Bool {
-        do { target = try AccessibilityProvider.focusedWindow(); targetScreen = screen(for: try target!.frame()); return targetScreen != nil }
-        catch { logger.error("Focused-window capture failed: \(String(describing: error), privacy: .public)"); target = nil; targetScreen = nil; return false }
+        do {
+            let window = try AccessibilityProvider.focusedWindow()
+            guard let screen = screen(for: try window.frame()) else { deferredEffects.target = nil; return false }
+            deferredEffects.target = TargetContext(window: window, screen: screen)
+            return true
+        }
+        catch { logger.error("Focused-window capture failed: \(String(describing: error), privacy: .public)"); deferredEffects.target = nil; return false }
     }
     private func apply(_ result: InputResult) {
-        for effect in result.effects {
+        deferredEffects.invalidate()
+        apply(deferredEffects.prepare(result))
+    }
+    private func apply(_ batch: DeferredInputEffects<TargetContext>.Batch) {
+        guard deferredEffects.isCurrent(batch) else { return }
+        for effect in batch.result.effects {
             switch effect {
             case .showOverlay(let mode):
-                guard let target, let screen = targetScreen else { abandonInput(); continue }
-                _ = target
-                if overlayEnabled { overlay.show(on: screen, mode: mode, keypad: configManager.active.keypad, compact: configManager.active.compact, cancelLabel: configManager.active.cancelKey.rawValue) }
+                guard let target = batch.target else { abandonInput(); return }
+                if overlayEnabled { overlay.show(on: target.screen, mode: mode, keypad: configManager.active.keypad, compact: configManager.active.compact, cancelLabel: configManager.active.cancelKey.rawValue) }
             case .updateSelection(let cells, let status): overlay.update(cells, status: status)
             case .cancelOverlay: overlay.cancel()
             case .commit(let mode, let selected):
-                guard AccessibilityProvider.trusted, target?.isValid() == true else { abandonInput(); continue }
-                commit(mode: mode, selected: selected)
+                guard AccessibilityProvider.trusted, let target = batch.target, target.window.isValid() else { abandonInput(); return }
+                commit(mode: mode, selected: selected, window: target.window, screen: target.screen)
             case .dismissOverlay: overlay.dismiss()
-            case .releaseTarget: target = nil; targetScreen = nil
+            case .releaseTarget: break // Released synchronously when the batch was prepared.
             case .notice(.accessibilityRequired): hud.show("Accessibility permission is required; keyboard input is passing through.")
             case .notice(.focusedWindowUnavailable): hud.show("No movable window is focused. Select a window and try again.")
             case .notice(.inputTapUnavailable): hud.show("Keyboard monitoring is unavailable; input will pass through.")
@@ -83,8 +100,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func handleTapDisabled() { apply(input.tapDisabled()) }
     private func handleTapRecovery(_ succeeded: Bool) { apply(input.tapRecovery(succeeded: succeeded)) }
     private func abandonInput() { apply(input.unexpectedInput()) }
-    private func commit(mode: LayoutMode, selected: Set<LayoutOperation>) {
-        guard let window = target, let screen = targetScreen else { hud.show("Window reference is no longer available."); return }
+    private func commit(mode: LayoutMode, selected: Set<LayoutOperation>, window: AXWindow, screen: NSScreen) {
         if selected == [.focusSize] { toggleFocus(window, screen: screen); return }
         if selected.contains(.focusSize) { hud.show("Focus / Restore cannot be combined with grid cells."); return }
         if mode == .half {
@@ -135,7 +151,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             do {
                 let displays = NSScreen.screens.map { axVisibleFrame($0) }
                 if displays.contains(where: { $0.cgRect.contains(saved.restoreFrame.cgRect) }) { try restoreFocusFrame(saved.restoreFrame, to: window) }
-                else if let current = targetScreen { try applyChecked(GridGeometry.constrained(saved.restoreFrame, to: axVisibleFrame(current)), to: window); hud.show("Original display geometry is unavailable; the restored frame was constrained to the current display.") }
+                else { try applyChecked(GridGeometry.constrained(saved.restoreFrame, to: axVisibleFrame(screen)), to: window); hud.show("Original display geometry is unavailable; the restored frame was constrained to the current display.") }
                 states.commitFocusAction(action, for: window.id)
             } catch { report(error) }
         case .expand:
