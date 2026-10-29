@@ -1,7 +1,7 @@
 import Foundation
 
 public enum InputDecision: Equatable, Sendable { case passThrough, consume, resetAndPassThrough }
-public enum InputNotice: Equatable, Sendable { case accessibilityRequired, focusedWindowUnavailable, inputTapUnavailable }
+public enum InputNotice: Equatable, Sendable { case accessibilityRequired, focusedWindowUnavailable, inputTapUnavailable, secureInputEnabled }
 public enum InputSafetyEffect: Equatable, Sendable {
     case showOverlay(LayoutMode)
     case updateSelection(Set<Int>, SelectionStatus)
@@ -29,6 +29,7 @@ public struct InputSafetyCoordinator: Sendable {
         _ event: GestureEvent,
         authorized: Bool,
         tapIsHealthy: Bool,
+        secureInputEnabled: Bool = false,
         captureTarget: (LayoutMode) -> Bool,
         targetIsValid: () -> Bool
     ) -> InputResult {
@@ -41,6 +42,7 @@ public struct InputSafetyCoordinator: Sendable {
                 return effects.isEmpty ? .init() : reset()
             }
             guard authorized else { return reset(notice: .accessibilityRequired) }
+            guard !secureInputEnabled else { return secureInputBlocked() }
             guard captureTarget(mode) else { return reset(notice: .focusedWindowUnavailable) }
             guard machine.arm(mode) else { return reset() }
             targetReady = true; overlayVisible = true
@@ -48,6 +50,7 @@ public struct InputSafetyCoordinator: Sendable {
         }
 
         guard authorized else { return reset(notice: .accessibilityRequired) }
+        guard !secureInputEnabled else { return secureInputBlocked() }
         // The target was validated when the gesture armed. Do not make selection
         // swallowing depend on repeated AX queries: applications can transiently
         // reject those queries even though the captured window remains usable.
@@ -91,6 +94,8 @@ public struct InputSafetyCoordinator: Sendable {
         tapHealthy = false
         return reset(preserveTapHealth: true)
     }
+
+    public mutating func secureInputBlocked() -> InputResult { reset(notice: .secureInputEnabled) }
 
     public mutating func unexpectedInput() -> InputResult { reset() }
 

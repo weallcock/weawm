@@ -22,3 +22,19 @@ Follow [MANUAL_TEST_PLAN.md](MANUAL_TEST_PLAN.md) for AX, event-tap, real-displa
 An opt-in test host is not included in version 0.1; live adapter scenarios are covered by the manual matrix. Automated AX tests should be added around an injectable fake before expanding AX policy. Use `./scripts/logs.sh` for unified application logs. WeaWM does not log window titles, document content, or keys typed outside its gesture.
 
 Known UI automation limits include TCC prompts, System Settings, the Core Graphics event-tap callback itself, application-specific minimum sizes, Dock/menu-bar configuration, Stage Manager, multiple Spaces, and physical monitor arrangements. Fail-open callback decisions are exhaustively tested behind fakes; live TCC revocation and OS-generated tap-disable notifications remain controlled manual checks.
+
+## Secure Input
+
+Run `./scripts/secure-input-owner.sh` from a normal Terminal while the problem
+is occurring. It queries `IsSecureEventInputEnabled` using Swift command-line
+tools. Sandboxed checks can incorrectly report disabled. Registry PIDs are
+advisory, potentially stale or from other sessions; they do not prove ownership.
+Exit 0 means the query succeeded (enabled or disabled); 2 means usage/query failure.
+
+For a live check, enable Terminal → Secure Keyboard Entry, then attempt a WeaWM
+gesture. Expect no selection overlay or window movement, a brief blocked notice,
+and Secure Input help in the menu. Disable Secure Keyboard Entry and try a fresh
+gesture; selection should resume without relaunching WeaWM. Also enable Secure
+Keyboard Entry during an active gesture: it must dismiss without moving the
+window (the periodic check runs every two seconds). Check menu help with HUD
+notifications disabled. Do not type passwords for this test.

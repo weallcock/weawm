@@ -12,6 +12,36 @@ final class InputSafetyTests: XCTestCase {
         input.handle(.flags(chord), authorized: authorized, tapIsHealthy: true, captureTarget: { _ in capture }, targetIsValid: { true })
     }
 
+    func testSecureInputBlocksActivationWithoutCapturingTarget() {
+        var input = coordinator()
+        let result = input.handle(.flags(chord), authorized: true, tapIsHealthy: true, secureInputEnabled: true,
+            captureTarget: { _ in XCTFail("Blocked activation must not capture a window"); return true }, targetIsValid: { true })
+        XCTAssertEqual(result.decision, .resetAndPassThrough)
+        XCTAssertTrue(result.effects.contains(.notice(.secureInputEnabled)))
+        XCTAssertNil(input.machine.active)
+        XCTAssertFalse(input.targetReady)
+        XCTAssertEqual(activate(&input).effects, [.showOverlay(.half)])
+    }
+
+    func testSecureInputDuringSelectionDiscardsPendingCommit() {
+        var input = coordinator(); _ = activate(&input)
+        _ = input.handle(.keyDown(.keypad7), authorized: true, tapIsHealthy: true, captureTarget: { _ in true }, targetIsValid: { true })
+        let result = input.handle(.flags([]), authorized: true, tapIsHealthy: true, secureInputEnabled: true,
+            captureTarget: { _ in XCTFail(); return true }, targetIsValid: { XCTFail(); return true })
+        XCTAssertEqual(result.decision, .resetAndPassThrough)
+        XCTAssertEqual(result.effects, [.dismissOverlay, .releaseTarget, .notice(.secureInputEnabled)])
+        XCTAssertNil(input.machine.active)
+        XCTAssertFalse(input.targetReady)
+    }
+
+    func testSecureInputPollingCancelsWithoutAnIncomingKey() {
+        var input = coordinator(); _ = activate(&input)
+        let result = input.secureInputBlocked()
+        XCTAssertEqual(result.effects, [.dismissOverlay, .releaseTarget, .notice(.secureInputEnabled)])
+        XCTAssertNil(input.machine.active)
+        XCTAssertFalse(input.overlayVisible)
+    }
+
     func testMissingOrRevokedPermissionBeforeActivationAlwaysPassesThrough() {
         var input = coordinator(); let activation = activate(&input, authorized: false)
         XCTAssertEqual(activation.decision, .resetAndPassThrough); XCTAssertNil(input.machine.active); XCTAssertFalse(input.overlayVisible)

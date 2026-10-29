@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import ServiceManagement
 import OSLog
 import WeaWMCore
@@ -16,6 +17,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!; private var permissionTimer: Timer?
     private var overlayEnabled = true
     private var onboardingShown = false
+    private var lastSecureInputNotice = -Double.infinity
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -36,6 +38,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         input = InputSafetyCoordinator(machine: GestureMachine(halfChord: config.halfModifiers, thirdsChord: config.thirdsModifiers, cancel: config.cancelKey, keypad: config.keypad, compact: config.compact))
     }
     private func refreshPermission() {
+        if IsSecureEventInputEnabled(), input.machine.active != nil { apply(input.secureInputBlocked()) }
         if AccessibilityProvider.trusted {
             if !keyboard.isHealthy, !keyboard.start() { hud.show("Keyboard monitoring is unavailable; input will pass through.") }
         } else {
@@ -48,7 +51,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func handle(_ event: GestureEvent) -> InputDecision {
         let started = CFAbsoluteTimeGetCurrent()
         var next = input!
-        let result = next.handle(event, authorized: AccessibilityProvider.trusted, tapIsHealthy: keyboard.isHealthy, captureTarget: { [weak self] _ in self?.captureTarget() == true }, targetIsValid: { [weak self] in self?.deferredEffects.target?.window.isValid() == true })
+        let result = next.handle(event, authorized: AccessibilityProvider.trusted, tapIsHealthy: keyboard.isHealthy, secureInputEnabled: IsSecureEventInputEnabled(), captureTarget: { [weak self] _ in self?.captureTarget() == true }, targetIsValid: { [weak self] in self?.deferredEffects.target?.window.isValid() == true })
         let elapsed = CFAbsoluteTimeGetCurrent() - started
         if elapsed >= 0.05 {
             logger.error("Slow event handling event=\(String(describing: event), privacy: .public) elapsed=\(elapsed, privacy: .public)s")
@@ -79,6 +82,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     private func apply(_ batch: DeferredInputEffects<TargetContext>.Batch) {
         guard deferredEffects.isCurrent(batch) else { return }
+        if IsSecureEventInputEnabled(), batch.result.effects.contains(where: {
+            if case .showOverlay = $0 { return true }
+            if case .commit = $0 { return true }
+            return false
+        }) { apply(input.secureInputBlocked()); return }
         for effect in batch.result.effects {
             switch effect {
             case .showOverlay(let mode):
@@ -91,6 +99,12 @@ final class AppController: NSObject, NSApplicationDelegate {
                 commit(mode: mode, selected: selected, window: target.window, screen: target.screen)
             case .dismissOverlay: overlay.dismiss()
             case .releaseTarget: break // Released synchronously when the batch was prepared.
+            case .notice(.secureInputEnabled):
+                let now = ProcessInfo.processInfo.systemUptime
+                if now - lastSecureInputNotice >= 8 {
+                    lastSecureInputNotice = now
+                    hud.show("Selection blocked by macOS Secure Input. Open the WeaWM menu for help.")
+                }
             case .notice(.accessibilityRequired): hud.show("Accessibility permission is required; keyboard input is passing through.")
             case .notice(.focusedWindowUnavailable): hud.show("No movable window is focused. Select a window and try again.")
             case .notice(.inputTapUnavailable): hud.show("Keyboard monitoring is unavailable; input will pass through.")
@@ -207,6 +221,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func rebuildMenu() {
         guard statusItem != nil else { return }; let menu = NSMenu()
         let status = NSMenuItem(title: "Accessibility: \(AccessibilityProvider.trusted ? "Granted" : "Required")", action: #selector(recheck), keyEquivalent: ""); status.target = self; menu.addItem(status); menu.addItem(.separator())
+        add(IsSecureEventInputEnabled() ? "Secure Input: Blocking Selection — Help…" : "Secure Input Help…", #selector(secureInputHelp), to: menu)
         add("Open Configuration", #selector(openConfig), to: menu); add("Reload Configuration", #selector(reloadConfig), to: menu)
         let overlayItem = NSMenuItem(title: "Show Overlay", action: #selector(toggleOverlay), keyEquivalent: ""); overlayItem.state = overlayEnabled ? .on : .off; overlayItem.target = self; menu.addItem(overlayItem)
         let login = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: ""); login.state = SMAppService.mainApp.status == .enabled ? .on : .off; login.target = self; menu.addItem(login)
@@ -214,6 +229,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     private func add(_ title: String, _ action: Selector, to menu: NSMenu) { let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item) }
     @objc private func recheck() { if AccessibilityProvider.trusted { if keyboard.start() { hud.show("Accessibility permission is available.") } } else { showOnboarding(force: true) }; rebuildMenu() }
+    @objc private func secureInputHelp() {
+        let alert = NSAlert()
+        alert.messageText = IsSecureEventInputEnabled() ? "macOS Secure Input is blocking selection" : "Secure Input is currently off"
+        alert.informativeText = "Secure Input protects typing in password fields and can prevent WeaWM from receiving selection keys. WeaWM resumes automatically when it clears; start a fresh gesture.\n\nFinish or dismiss authentication prompts and focus an ordinary document. If Terminal’s Secure Keyboard Entry is enabled, turn it off when no longer needed. If an app keeps Secure Input enabled, quit and reopen that app. Try locking and unlocking; if it persists, save work and log out and back in. Restart only as a last resort."
+        alert.addButton(withTitle: "OK")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
     @objc private func openConfig() { NSWorkspace.shared.open(Self.configURL) }
     @objc private func reloadConfig() { do { apply(try configManager.reload()); hud.show("Configuration reloaded.") } catch { hud.show("Configuration reload failed: \(error)") }; rebuildMenu() }
     @objc private func toggleOverlay() { overlayEnabled.toggle(); rebuildMenu() }
