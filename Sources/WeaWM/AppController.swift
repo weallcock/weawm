@@ -188,7 +188,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             && abs(actual.size.height - desired.size.height) <= 1.5
         if !matches, reportConstraint {
             logger.info("Window frame constrained; desired=(\(desired.minX),\(desired.minY),\(desired.size.width),\(desired.size.height)) actual=(\(actual.minX),\(actual.minY),\(actual.size.width),\(actual.size.height))")
-            hud.show("Window constrained by the application’s size limits.")
+            if FrameFeedbackPolicy.shouldWarn(desired: desired, actual: actual) {
+                hud.show("Window placement adjusted by the application’s constraints.")
+            }
         }
         return matches
     }

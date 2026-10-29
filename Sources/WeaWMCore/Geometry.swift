@@ -73,3 +73,14 @@ public extension GridCell {
         }
     }
 }
+
+public enum FrameFeedbackPolicy {
+    /// Allow small app-imposed adjustments without treating placement as a
+    /// visible failure. Placement retries retain their stricter accuracy check.
+    public static func shouldWarn(desired: WMRect, actual: WMRect) -> Bool {
+        abs(actual.minX - desired.minX) > 8
+            || abs(actual.minY - desired.minY) > 8
+            || abs(actual.size.width - desired.size.width) > 8
+            || abs(actual.size.height - desired.size.height) > 8
+    }
+}

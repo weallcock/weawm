@@ -38,3 +38,9 @@ gesture; selection should resume without relaunching WeaWM. Also enable Secure
 Keyboard Entry during an active gesture: it must dismiss without moving the
 window (the periodic check runs every two seconds). Check menu help with HUD
 notifications disabled. Do not type passwords for this test.
+
+Placement feedback allows up to 8 points of difference in position or size before
+showing a constraint notice; the 1.5-point placement retry check remains strict.
+Repeat Terminal grid placement (captured adjustment: y +2, height -3): no notice
+should appear. An Outlook region narrower than its minimum width should still
+show a notice. Frame mismatches remain available in info-level logs.

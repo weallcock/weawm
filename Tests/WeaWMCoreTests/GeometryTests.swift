@@ -2,6 +2,18 @@ import XCTest
 @testable import WeaWMCore
 
 final class GeometryTests: XCTestCase {
+    func testSmallTerminalAdjustmentDoesNotWarnButOutlookMinimumWidthDoes() {
+        XCTAssertFalse(FrameFeedbackPolicy.shouldWarn(
+            desired: .init(x: -830, y: -1048, width: 1276, height: 1046),
+            actual: .init(x: -830, y: -1046, width: 1276, height: 1043)))
+        XCTAssertTrue(FrameFeedbackPolicy.shouldWarn(
+            desired: .init(x: 2, y: 35, width: 860, height: 1080),
+            actual: .init(x: 2, y: 35, width: 1148, height: 1080)))
+        XCTAssertTrue(FrameFeedbackPolicy.shouldWarn(
+            desired: .init(x: 0, y: 0, width: 860, height: 1080),
+            actual: .init(x: 50, y: 0, width: 860, height: 1080)))
+    }
+
     let frame = WMRect(x: 0, y: 0, width: 1000, height: 900)
     func testSharedUnevenBoundaries() { XCTAssertEqual(GridGeometry.boundaries(origin: 0, length: 1000, divisions: 3), [0,333,667,1000]); XCTAssertEqual(GridGeometry.boundaries(origin: -1919, length: 1919, divisions: 3), [-1919,-1279,-640,0]) }
     func testAllThirdCells() throws {
