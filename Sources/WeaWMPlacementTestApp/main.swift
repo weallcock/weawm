@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import ApplicationServices
 import Darwin
 import IOKit
@@ -63,11 +64,13 @@ private struct Options {
 }
 
 private enum HarnessError: Error, CustomStringConvertible {
+    case stopped
     case help, usage(String), accessibility, weaWMNotRunning, display(Int), event(String), placement(String), sessionInterrupted
     var description: String {
         switch self {
         case .help: return ""
         case .usage(let message), .event(let message), .placement(let message): return message
+        case .stopped: return "Stopped by user input."
         case .accessibility: return "Grant Accessibility permission to WeaWM Placement Test, then run the command again."
         case .weaWMNotRunning: return "The installed WeaWM application is not running. Start it before this test."
         case .display(let index): return "Display index \(index) does not exist."
@@ -115,8 +118,12 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
     private let options: Options
     private var windows: [NSWindow] = []
     private var random: SplitMix64
-    private var reportHandle: FileHandle?
+    private var report: BoundedReport?
     private var stopMonitor: Any?
+    private var globalStopMonitor: Any?
+    private var windowObservers: [NSObjectProtocol] = []
+    private var completedCount = 0
+    private var stopReason = "user input"
     private var stopRequested = false
     private var sessionPaused = false
     private var reportedSecureInputOwner: pid_t?
@@ -132,6 +139,9 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             do {
                 try await run()
+                finish(status: 0)
+            } catch HarnessError.stopped {
+                emit("STOP seed=\(options.seed) completed=\(completedCount) reason=\(stopReason)")
                 finish(status: 0)
             } catch {
                 emit("FAIL seed=\(options.seed): \(error)")
@@ -159,6 +169,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         createWindows(count: options.windowCount, on: display)
         installSessionObservers()
+        installWindowObservers(display: display)
         try await pause(milliseconds: 300)
         guard windows.allSatisfy({ $0.screen == display }) else { throw HarnessError.placement("macOS placed a test window on a different display; aborting before input injection.") }
 
@@ -184,7 +195,8 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
                 NSApp.activate(ignoringOtherApps: true)
                 try await pause(milliseconds: 120)
                 if stopRequested { break }
-                guard NSApp.keyWindow === window, window.screen == display else { throw HarnessError.placement("Test window \(windowIndex) did not become key on the selected display.") }
+                guard window.screen == display else { throw HarnessError.placement("Display mismatch before iteration=\(iteration) window=\(windowIndex) frame=\(NSStringFromRect(window.frame))") }
+                guard NSApp.keyWindow === window else { throw HarnessError.placement("Focus loss before iteration=\(iteration) window=\(windowIndex); display still correct") }
                 let before = window.frame
 
                 var digits = placement.digits
@@ -195,7 +207,10 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
                 do {
                     let actual = try await waitForFrame(expected, window: window)
                     emit("PASS iteration=\(iteration) window=\(windowIndex) case=\(placement.name) actual=\(NSStringFromRect(actual))")
+                    completedCount += 1
                     completed = true
+                } catch HarnessError.stopped {
+                    throw HarnessError.stopped
                 } catch HarnessError.sessionInterrupted {
                     emit("PAUSE iteration=\(iteration) session inactive; placement will be retried after unlock")
                     try await waitForActiveSession(display: display)
@@ -209,6 +224,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             iteration += 1
         }
         let completed = iteration - 1
+        if stopRequested { throw HarnessError.stopped }
         emit("PASS seed=\(options.seed) completed=\(completed)")
     }
 
@@ -257,7 +273,8 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
 
     private func waitForFrame(_ expected: NSRect, window: NSWindow) async throws -> NSRect {
         for _ in 0..<40 {
-            if sessionPaused || secureInputOwnerPID() != nil { throw HarnessError.sessionInterrupted }
+            if stopRequested { throw HarnessError.stopped }
+            if sessionPaused || IsSecureEventInputEnabled() { throw HarnessError.sessionInterrupted }
             let actual = window.frame
             if close(actual, expected, tolerance: 2.0) { return actual }
             try await pause(milliseconds: 50)
@@ -362,42 +379,65 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
     private func finish(status: Int32) {
         if let stopMonitor { NSEvent.removeMonitor(stopMonitor) }
         stopMonitor = nil
+        if let globalStopMonitor { NSEvent.removeMonitor(globalStopMonitor) }
+        globalStopMonitor = nil
+        for observer in windowObservers { NotificationCenter.default.removeObserver(observer) }
+        windowObservers.removeAll()
         for observer in sessionObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         sessionObservers.removeAll()
         for window in windows { window.close() }
         windows.removeAll()
-        try? reportHandle?.close()
-        reportHandle = nil
+        report?.close()
+        report = nil
         fflush(stdout)
         fflush(stderr)
         exit(status)
     }
 
     private func emit(_ line: String) {
-        print(line)
-        guard let reportURL = options.reportURL else { return }
+        guard let reportURL = options.reportURL else { print(line); return }
         do {
-            let data = Data((line + "\n").utf8)
-            if let reportHandle {
-                try reportHandle.write(contentsOf: data)
-                try reportHandle.synchronize()
-            } else {
-                try data.write(to: reportURL, options: .atomic)
-                reportHandle = try FileHandle(forWritingTo: reportURL)
-                try reportHandle?.seekToEnd()
-            }
+            if report == nil { report = BoundedReport(url: reportURL) }
+            try report?.append(line, continuation: "CONTINUE seed=\(options.seed) completed=\(completedCount) log rotated")
         } catch {
             FileHandle.standardError.write(Data("Could not update report: \(error)\n".utf8))
+            finish(status: 2)
         }
+    }
+
+    private func requestStop(_ event: NSEvent) {
+        guard !stopRequested,
+              event.cgEvent?.getIntegerValueField(.eventSourceUserData) != Self.syntheticMarker else { return }
+        stopReason = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) ? "mouse click" : "physical key"
+        stopRequested = true
     }
 
     private func installStopMonitor() {
         guard options.continuous else { return }
-        stopMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+        let mask: NSEvent.EventTypeMask = [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        stopMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
             guard let self else { return event }
-            if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == Self.syntheticMarker { return event }
-            self.stopRequested = true
-            return nil
+            self.requestStop(event)
+            return self.stopRequested ? nil : event
+        }
+        globalStopMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
+            MainActor.assumeIsolated { self?.requestStop(event) }
+        }
+    }
+
+    private func installWindowObservers(display: NSScreen) {
+        let expectedIndex = NSScreen.screens.firstIndex(of: display)
+        for (index, window) in windows.enumerated() {
+            windowObservers.append(NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeScreenNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.windows.indices.contains(index) else { return }
+                    let window = self.windows[index]
+                    let screenIndex = NSScreen.screens.firstIndex(where: { $0 == window.screen }).map(String.init) ?? "none"
+                    self.emit("SCREEN_CHANGE window=\(index) display=\(screenIndex) expected=\(NSScreen.screens.firstIndex(where: { $0 == window.screen }) == expectedIndex) frame=\(NSStringFromRect(window.frame))")
+                }
+            })
         }
     }
 
@@ -417,20 +457,22 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
                 try await pause(milliseconds: 250)
                 continue
             }
-            if let owner = secureInputOwnerPID() {
+            if IsSecureEventInputEnabled() {
+                let owner = secureInputOwnerPID() ?? -1
                 if reportedSecureInputOwner != owner {
-                    emit("PAUSE Secure Event Input owner PID=\(owner); waiting for release")
+                    emit("PAUSE Secure Event Input active; advisory owner PID=\(owner); waiting for release")
                     reportedSecureInputOwner = owner
                 }
                 try await pause(milliseconds: 250)
                 continue
             }
             if let previous = reportedSecureInputOwner {
-                emit("RESUME Secure Event Input released by PID=\(previous)")
+                emit("RESUME Secure Event Input off; previous advisory PID=\(previous)")
                 reportedSecureInputOwner = nil
             }
             break
         }
+        if stopRequested { throw HarnessError.stopped }
         guard windows.allSatisfy({ $0.screen == display }) else {
             throw HarnessError.placement("A test window moved to a different display while the login session was inactive.")
         }
