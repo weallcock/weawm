@@ -217,7 +217,11 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         let visible = screen.visibleFrame
         for index in 0..<count {
             let offset = CGFloat(index * 28)
-            let frame = NSRect(x: visible.midX - 240 + offset, y: visible.midY - 160 - offset, width: 480, height: 320)
+            let width = min(CGFloat(480), visible.width), height = min(CGFloat(320), visible.height)
+            let frame = NSRect(
+                x: min(max(visible.midX - width / 2 + offset, visible.minX), visible.maxX - width),
+                y: min(max(visible.midY - height / 2 - offset, visible.minY), visible.maxY - height),
+                width: width, height: height)
             let window = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.title = "WeaWM Placement Test \(index + 1)"
             window.minSize = NSSize(width: 100, height: 80)
