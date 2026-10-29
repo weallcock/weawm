@@ -33,8 +33,15 @@ final class AXWindow {
         guard isSettable(kAXSizeAttribute) else { throw WindowError.notResizable }
         guard isSettable(kAXPositionAttribute) else { throw WindowError.notMovable }
         if order == .positionThenSize {
+            let intermediate = PlacementFramePolicy.sizeBeforeMove(current: old.size, desired: frame.size)
+            if intermediate != old.size {
+                var shrinking = CGSize(width: intermediate.width, height: intermediate.height)
+                guard let value = AXValueCreate(.cgSize, &shrinking),
+                      AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value) == .success
+                else { try? restore(old); throw WindowError.notResizable }
+            }
             var initialPoint = CGPoint(x: frame.minX, y: frame.minY)
-            guard let pv = AXValueCreate(.cgPoint, &initialPoint), AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pv) == .success else { throw WindowError.notMovable }
+            guard let pv = AXValueCreate(.cgPoint, &initialPoint), AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pv) == .success else { try? restore(old); throw WindowError.notMovable }
         }
         guard let sv = AXValueCreate(.cgSize, &size), AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sv) == .success else { try? restore(old); throw WindowError.notResizable }
         let constrained = try self.frame()

@@ -44,3 +44,8 @@ showing a constraint notice; the 1.5-point placement retry check remains strict.
 Repeat Terminal grid placement (captured adjustment: y +2, height -3): no notice
 should appear. An Outlook region narrower than its minimum width should still
 show a notice. Frame mismatches remain available in info-level logs.
+
+For upper-display placement, test large-to-small moves near the display's bottom
+and right boundaries. Shrinking dimensions are now applied before relocation;
+growth remains after relocation. Verify final frames and watch for unintended
+screen transitions using the harness screen-change diagnostics.

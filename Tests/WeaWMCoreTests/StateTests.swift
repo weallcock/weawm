@@ -2,6 +2,20 @@ import XCTest
 @testable import WeaWMCore
 
 final class StateTests: XCTestCase {
+    func testShrinkBeforeMovePreventsTheObservedDisplaySpill() {
+        // Captured failure: moving 1703x696 to a region 850x346 at the
+        // bottom of the upper display temporarily crossed onto the laptop.
+        let size = PlacementFramePolicy.sizeBeforeMove(
+            current: .init(width: 1703, height: 696), desired: .init(width: 850, height: 346))
+        XCTAssertEqual(size, .init(width: 850, height: 346))
+        let mixed = PlacementFramePolicy.sizeBeforeMove(
+            current: .init(width: 500, height: 696), desired: .init(width: 850, height: 346))
+        XCTAssertEqual(mixed, .init(width: 500, height: 346))
+        XCTAssertEqual(PlacementFramePolicy.sizeBeforeMove(
+            current: .init(width: 500, height: 300), desired: .init(width: 850, height: 346)),
+            .init(width: 500, height: 300))
+    }
+
     func testPlacementMovesBeforeResizeThenRetriesInReverseOrder() {
         XCTAssertEqual(PlacementFramePolicy.mutationOrders, [.positionThenSize, .sizeThenPosition])
     }

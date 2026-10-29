@@ -10,6 +10,12 @@ public enum PlacementFramePolicy {
     /// resizes. If the old size makes that intermediate position invalid, the
     /// reverse order can still succeed once the first attempt established the
     /// display. Only failure of both orders is a genuine reported constraint.
+    /// Shrink before relocating so the old footprint cannot spill onto another
+    /// display at the new origin. Defer all growth until after the move.
+    public static func sizeBeforeMove(current: WMSize, desired: WMSize) -> WMSize {
+        .init(width: min(current.width, desired.width), height: min(current.height, desired.height))
+    }
+
     public static let mutationOrders: [FrameMutationOrder] = [.positionThenSize, .sizeThenPosition]
 }
 
