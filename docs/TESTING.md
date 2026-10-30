@@ -49,3 +49,44 @@ For upper-display placement, test large-to-small moves near the display's bottom
 and right boundaries. Shrinking dimensions are now applied before relocation;
 growth remains after relocation. Verify final frames and watch for unintended
 screen transitions using the harness screen-change diagnostics.
+
+## Correlated placement diagnostics
+
+For an extended run with timestamped harness and WeaWM traces, use the harness
+branch's runner (supply the absolute path to the current release build):
+
+```bash
+caffeinate -di ./scripts/run-diagnostic-placement-test.sh \
+  /private/tmp/weawm-release-fix/build/WeaWM.app \
+  --seed 54321 --continuous --windows 20 --display 2
+```
+
+The runner restarts WeaWM with tracing enabled and verifies a fresh readiness
+record with an enabled tap and Accessibility permission before starting the test.
+It leaves that WeaWM running after the test ends. `-di` prevents idle display and
+system sleep while the runner is active; locking still pauses the harness.
+
+Reports in the harness `build/` directory:
+
+- `WeaWMPlacementTest.log`: epoch time and monotonic uptime on every line;
+  SEND/SENT/PASS include a per-attempt gesture sequence, expected event counts,
+  target test window and expected/observed frames.
+- `WeaWMGestureDiagnostics.log`: received marked event kinds, activation,
+  capture, selections, deferred batches, commit requests/results, tap recovery,
+  and health snapshots. Match `gesture=N` and timestamps to the harness report.
+
+Each report retains one 5 MiB current file and one 5 MiB `.previous` segment:
+**20 MiB total for both report pairs**. Rotation retains the run/seed context.
+The previously failed overnight log is preserved separately under
+`WeaWMPlacementTest-failed-2026-10-29.log`.
+
+Detailed app tracing is opt-in through `WEAWM_GESTURE_DIAGNOSTICS`; ordinary
+unmarked typing is excluded. Logs contain no key identities, text, window titles,
+or document contents. Marked test stages include process/window tokens and
+geometry for target verification. App file writes run on a background serial
+queue with at most 2048 pending entries; overload records TRACE_DROPPED, and a
+write failure disables tracing and emits an error to the unified log. These
+conditions limit conclusions and must not be mistaken for lost keyboard events.
+No received entries for a sent gesture, activation without selection, a discarded
+batch, and a completed frame mutation are distinguishable outcomes; the logs
+alone do not establish why macOS withheld or redirected an event.

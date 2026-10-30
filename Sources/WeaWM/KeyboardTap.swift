@@ -4,7 +4,7 @@ import WeaWMCore
 
 final class KeyboardTap {
     enum DisableReason { case timeout, userInput, unexpectedEvent }
-    var handler: ((GestureEvent) -> InputDecision)?
+    var handler: ((GestureEvent, UInt32?) -> InputDecision)?
     var resetHandler: ((DisableReason) -> Void)?
     var recoveryHandler: ((Bool) -> Void)?
     var canReenable: (() -> Bool)?
@@ -24,7 +24,8 @@ final class KeyboardTap {
                 return Unmanaged.passUnretained(event)
             }
             guard let translated = owner.translate(type, event) else { owner.resetHandler?(.unexpectedEvent); return Unmanaged.passUnretained(event) }
-            let decision = owner.handler?(translated) ?? .passThrough
+            let diagnosticID = DiagnosticEventTag.decode(event.getIntegerValueField(.eventSourceUserData))
+            let decision = owner.handler?(translated, diagnosticID) ?? .passThrough
             return decision == .consume ? nil : Unmanaged.passUnretained(event)
         }, userInfo: Unmanaged.passUnretained(self).toOpaque())
         guard let tap else { return false }; source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0); CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes); CGEvent.tapEnable(tap: tap, enable: true)
