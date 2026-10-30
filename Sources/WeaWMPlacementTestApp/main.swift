@@ -65,7 +65,7 @@ private struct Options {
 
 private enum HarnessError: Error, CustomStringConvertible {
     case stopped
-    case help, usage(String), accessibility, weaWMNotRunning, display(Int), event(String), placement(String), sessionInterrupted
+    case help, usage(String), accessibility, weaWMNotRunning, display(Int), event(String), placement(String), sessionInterrupted, focusInterrupted
     var description: String {
         switch self {
         case .help: return ""
@@ -74,6 +74,7 @@ private enum HarnessError: Error, CustomStringConvertible {
         case .accessibility: return "Grant Accessibility permission to WeaWM Placement Test, then run the command again."
         case .weaWMNotRunning: return "The installed WeaWM application is not running. Start it before this test."
         case .display(let index): return "Display index \(index) does not exist."
+        case .focusInterrupted: return "Test app lost focus or its Space is inactive."
         case .sessionInterrupted: return "The login session became inactive during placement."
         }
     }
@@ -123,12 +124,13 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
     private var globalStopMonitor: Any?
     private var windowObservers: [NSObjectProtocol] = []
     private var completedCount = 0
-    private var stopReason = "user input"
+    private var stopReason = "mouse click on test display"
+    private var stopDisplay: NSScreen?
     private var stopRequested = false
     private var sessionPaused = false
     private var reportedSecureInputOwner: pid_t?
     private var sessionObservers: [NSObjectProtocol] = []
-    private static let syntheticMarker: Int64 = 0x574541574D544553
+    private var gestureSequence: UInt32 = 0
 
     init(options: Options) {
         self.options = options
@@ -161,6 +163,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         } else {
             display = screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? screens[0]
         }
+        stopDisplay = display
         let displayIndex = screens.firstIndex(of: display) ?? 0
         let runLength = options.continuous ? "continuous" : String(options.iterations)
         emit("START seed=\(options.seed) iterations=\(runLength) windows=\(options.windowCount) display=\(displayIndex) visibleFrame=\(NSStringFromRect(display.visibleFrame))")
@@ -191,9 +194,12 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             while !completed {
                 try await waitForActiveSession(display: display)
                 if stopRequested { break }
+                try await waitForHarnessFocus(display: display)
+                if stopRequested { break }
+                guard window.isOnActiveSpace else { continue }
                 window.makeKeyAndOrderFront(nil)
-                NSApp.activate(ignoringOtherApps: true)
                 try await pause(milliseconds: 120)
+                if !NSApp.isActive || !window.isOnActiveSpace { continue }
                 if stopRequested { break }
                 guard window.screen == display else { throw HarnessError.placement("Display mismatch before iteration=\(iteration) window=\(windowIndex) frame=\(NSStringFromRect(window.frame))") }
                 guard NSApp.keyWindow === window else { throw HarnessError.placement("Focus loss before iteration=\(iteration) window=\(windowIndex); display still correct") }
@@ -202,22 +208,34 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
                 var digits = placement.digits
                 random.shuffle(&digits)
                 if random.index(upperBound: 4) == 0 { digits.append(digits[random.index(upperBound: digits.count)]) }
-                try postGesture(mode: placement.mode, digits: digits, configuration: configuration)
                 let expected = try expectedFrame(for: placement, on: display, padding: configuration.padding)
+                gestureSequence &+= 1
+                let chordCount = placement.mode == .half ? configuration.halfModifiers.count : configuration.thirdsModifiers.count
+                emit("SEND iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) targetPid=\(ProcessInfo.processInfo.processIdentifier) targetToken=\(window.windowNumber) case=\(placement.name) modifiers=\(chordCount * 2) downs=\(digits.count) ups=\(digits.count) before=\(NSStringFromRect(before)) expected=\(NSStringFromRect(expected)) secure=\(IsSecureEventInputEnabled())")
+                let postStart = ProcessInfo.processInfo.systemUptime
+                try postGesture(mode: placement.mode, digits: digits, configuration: configuration)
+                emit("SENT iteration=\(iteration) gesture=\(gestureSequence) elapsed=\(ProcessInfo.processInfo.systemUptime - postStart)")
                 do {
                     let actual = try await waitForFrame(expected, window: window)
-                    emit("PASS iteration=\(iteration) window=\(windowIndex) case=\(placement.name) actual=\(NSStringFromRect(actual))")
+                    emit("PASS iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) case=\(placement.name) actual=\(NSStringFromRect(actual))")
                     completedCount += 1
                     completed = true
                 } catch HarnessError.stopped {
                     throw HarnessError.stopped
+                } catch HarnessError.focusInterrupted {
+                    emit("PAUSE iteration=\(iteration) gesture=\(gestureSequence) focus-or-space changed; retrying after return")
+                    try await waitForHarnessFocus(display: display)
+                    if stopRequested { throw HarnessError.stopped }
+                    try cancelGesture(configuration: configuration)
+                    try await pause(milliseconds: 150)
                 } catch HarnessError.sessionInterrupted {
                     emit("PAUSE iteration=\(iteration) session inactive; placement will be retried after unlock")
                     try await waitForActiveSession(display: display)
+                    try await waitForHarnessFocus(display: display)
                     try cancelGesture(configuration: configuration)
                     try await pause(milliseconds: 150)
                 } catch {
-                    throw HarnessError.placement("iteration=\(iteration) window=\(windowIndex) case=\(placement.name) before=\(NSStringFromRect(before)); \(error)")
+                    throw HarnessError.placement("iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) case=\(placement.name) before=\(NSStringFromRect(before)); \(error)")
                 }
             }
             if stopRequested { break }
@@ -243,7 +261,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             window.minSize = NSSize(width: 100, height: 80)
             window.maxSize = NSSize(width: 100_000, height: 100_000)
             window.tabbingMode = .disallowed
-            window.collectionBehavior = [.moveToActiveSpace]
+            window.collectionBehavior = [] // Stay in the Space where the test started.
             let label = NSTextField(labelWithString: "Seed \(options.seed) · Window \(index + 1)")
             label.alignment = .center
             label.frame = NSRect(x: 20, y: 20, width: 400, height: 24)
@@ -275,6 +293,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         for _ in 0..<40 {
             if stopRequested { throw HarnessError.stopped }
             if sessionPaused || IsSecureEventInputEnabled() { throw HarnessError.sessionInterrupted }
+            if !NSApp.isActive || !window.isOnActiveSpace { throw HarnessError.focusInterrupted }
             let actual = window.frame
             if close(actual, expected, tolerance: 2.0) { return actual }
             try await pause(milliseconds: 50)
@@ -319,14 +338,14 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: modifier.keyCode, keyDown: down) else { throw HarnessError.event("Could not create modifier event.") }
         event.type = .flagsChanged
         event.flags = flags
-        event.setIntegerValueField(.eventSourceUserData, value: Self.syntheticMarker)
+        event.setIntegerValueField(.eventSourceUserData, value: DiagnosticEventTag.encode(gestureSequence))
         event.post(tap: .cghidEventTap)
     }
 
     private func postKey(_ code: CGKeyCode, down: Bool, flags: CGEventFlags) throws {
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else { throw HarnessError.event("Could not create key event.") }
         event.flags = flags
-        event.setIntegerValueField(.eventSourceUserData, value: Self.syntheticMarker)
+        event.setIntegerValueField(.eventSourceUserData, value: DiagnosticEventTag.encode(gestureSequence))
         event.post(tap: .cghidEventTap)
     }
 
@@ -395,10 +414,12 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
     }
 
     private func emit(_ line: String) {
+        let stamp = String(format: "time=%.6f uptime=%.6f", Date().timeIntervalSince1970, ProcessInfo.processInfo.systemUptime)
+        let line = line + " " + stamp
         guard let reportURL = options.reportURL else { print(line); return }
         do {
             if report == nil { report = BoundedReport(url: reportURL) }
-            try report?.append(line, continuation: "CONTINUE seed=\(options.seed) completed=\(completedCount) log rotated")
+            try report?.append(line, continuation: "CONTINUE seed=\(options.seed) completed=\(completedCount) \(stamp) log rotated")
         } catch {
             FileHandle.standardError.write(Data("Could not update report: \(error)\n".utf8))
             finish(status: 2)
@@ -406,15 +427,22 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
     }
 
     private func requestStop(_ event: NSEvent) {
-        guard !stopRequested,
-              event.cgEvent?.getIntegerValueField(.eventSourceUserData) != Self.syntheticMarker else { return }
-        stopReason = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) ? "mouse click" : "physical key"
+        guard !stopRequested, let stopDisplay,
+              windows.contains(where: { $0.isOnActiveSpace }),
+              [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type),
+              DiagnosticEventTag.decode(event.cgEvent?.getIntegerValueField(.eventSourceUserData) ?? 0) == nil else { return }
+        let point: NSPoint
+        if let location = event.cgEvent?.location {
+            point = NSPoint(x: location.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - location.y)
+        } else { point = NSEvent.mouseLocation }
+        guard stopDisplay.frame.contains(point) else { return }
+        stopReason = "mouse click on test display"
         stopRequested = true
     }
 
     private func installStopMonitor() {
         guard options.continuous else { return }
-        let mask: NSEvent.EventTypeMask = [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         stopMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
             guard let self else { return event }
             self.requestStop(event)
@@ -444,11 +472,28 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
     private func installSessionObservers() {
         let center = NSWorkspace.shared.notificationCenter
         sessionObservers.append(center.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.sessionPaused = true }
+            MainActor.assumeIsolated { self?.sessionPaused = true; self?.emit("SESSION inactive") }
         })
         sessionObservers.append(center.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.sessionPaused = false }
+            MainActor.assumeIsolated { self?.sessionPaused = false; self?.emit("SESSION active") }
         })
+    }
+
+    private func waitForHarnessFocus(display: NSScreen) async throws {
+        var announced = false
+        while !stopRequested {
+            try await waitForActiveSession(display: display)
+            if NSApp.isActive, windows.contains(where: { $0.isKeyWindow && $0.isOnActiveSpace }) {
+                if announced { emit("RESUME test app focused in its Space") }
+                return
+            }
+            if !announced {
+                emit("PAUSE test app unfocused or test Space inactive; no input injection")
+                announced = true
+            }
+            try await pause(milliseconds: 250)
+        }
+        throw HarnessError.stopped
     }
 
     private func waitForActiveSession(display: NSScreen) async throws {
@@ -509,7 +554,7 @@ Usage: ./scripts/run-placement-test.sh [options]
   --iterations N    Number of placements (default: 25)
   --windows N       Number of owned test windows (default: 4)
   --display N       NSScreen index (default: screen containing the pointer)
-  --continuous      Repeat shuffled full-coverage cycles until any physical key is pressed
+  --continuous      Repeat until a mouse click on the visible test display (keys do not stop)
 """
 
 do {

@@ -29,13 +29,13 @@ Start the installed WeaWM app, move the pointer to an empty desktop on the monit
 ./scripts/run-placement-test.sh --seed 12345 --iterations 100 --windows 6
 ```
 
-To repeat shuffled full-coverage cycles until you press any physical key or click the mouse, use:
+To repeat shuffled full-coverage cycles until you click the mouse on the test display while its test Space is visible, use:
 
 ```bash
 ./scripts/run-placement-test.sh --seed 12345 --continuous --windows 6
 ```
 
-Harness-generated events are marked and cannot stop the continuous run themselves. Local stopping input is consumed; input delivered to another app is observed without suppression. Physical modifier changes also stop the run. A normal stop is recorded as `STOP seed=… completed=… reason=…`, distinct from a test failure. Locking or otherwise deactivating the login session pauses the harness; any in-flight placement is cancelled and retried after unlock and display revalidation. Secure Event Input also pauses the harness using the Carbon active-state API, with an advisory registry owner PID recorded in the log, because macOS withholds selection keys from WeaWM while it is active.
+Harness-generated events are marked and cannot stop the continuous run themselves. Keystrokes do not stop the run. Clicks on other displays, or while the test Space is hidden, do not stop it. Local stopping clicks are consumed; global clicks are observed without suppression. A normal stop is recorded as `STOP seed=… completed=… reason=…`, distinct from a test failure. Locking or otherwise deactivating the login session pauses the harness; any in-flight placement is cancelled and retried after unlock and display revalidation. Secure Event Input also pauses the harness using the Carbon active-state API, with an advisory registry owner PID recorded in the log, because macOS withholds selection keys from WeaWM while it is active.
 
 Each run writes progress immediately to `build/WeaWMPlacementTest.log`. If that file already exists, the runner warns and waits ten seconds before the test application overwrites it, giving you time to press Control-C and preserve the previous log. The current log and its `.previous` rotated segment are each capped at 5 MiB (10 MiB total), regardless of run duration. Older segments are discarded. Rotation headers retain the seed and completed count. When writing a report, per-placement output is not duplicated to stdout. A report write failure stops the run.
 
@@ -66,3 +66,59 @@ For overnight testing on the horizontal display above the built-in screen:
 Keep the Mac awake to continue exercising placements. Locking pauses the harness;
 sleep suspends execution. Prevent automatic sleep only if desired, for example by
 running the command under `caffeinate -i`. The harness does not change power settings.
+
+## Correlated placement diagnostics
+
+For an extended run with timestamped harness and WeaWM traces, use the harness
+branch's runner (supply the absolute path to the current release build):
+
+```bash
+caffeinate -di ./scripts/run-diagnostic-placement-test.sh \
+  /private/tmp/weawm-release-fix/build/WeaWM.app \
+  --seed 54321 --continuous --windows 20 --display 2
+```
+
+The runner restarts WeaWM with tracing enabled and verifies a fresh readiness
+record with an enabled tap and Accessibility permission before starting the test.
+It leaves that WeaWM running after the test ends. `-di` prevents idle display and
+system sleep while the runner is active; locking still pauses the harness.
+
+Reports in the harness `build/` directory:
+
+- `WeaWMPlacementTest.log`: epoch time and monotonic uptime on every line;
+  SEND/SENT/PASS include a per-attempt gesture sequence, expected event counts,
+  target test window and expected/observed frames.
+- `WeaWMGestureDiagnostics.log`: received marked event kinds, activation,
+  capture, selections, deferred batches, commit requests/results, tap recovery,
+  and health snapshots. Match `gesture=N` and timestamps to the harness report.
+
+Each report retains one 5 MiB current file and one 5 MiB `.previous` segment:
+**20 MiB total for both report pairs**. Rotation retains the run/seed context.
+The previously failed overnight log is preserved separately under
+`WeaWMPlacementTest-failed-2026-10-29.log`.
+
+Detailed app tracing is opt-in through `WEAWM_GESTURE_DIAGNOSTICS`; ordinary
+unmarked typing is excluded. Logs contain no key identities, text, window titles,
+or document contents. Marked test stages include process/window tokens and
+geometry for target verification. App file writes run on a background serial
+queue with at most 2048 pending entries; overload records TRACE_DROPPED, and a
+write failure disables tracing and emits an error to the unified log. These
+conditions limit conclusions and must not be mistaken for lost keyboard events.
+No received entries for a sent gesture, activation without selection, a discarded
+batch, and a completed frame mutation are distinguishable outcomes; the logs
+alone do not establish why macOS withheld or redirected an event.
+
+### Working in other apps or Spaces
+
+The harness keeps windows in their original Space and does not repeatedly
+activate itself. It pauses keyboard injection while another app has focus or
+the test Space is hidden, then resumes when the test app is focused again.
+A mouse click on the selected display stops continuous mode only while the
+test windows are on the active Space. Other-display clicks and all keystrokes
+are ignored by the stop monitor. Return through Mission Control or select the
+test app through the Dock/Command-Tab to resume without a stopping click.
+
+Real global keyboard gestures require foreground focus. This harness cannot
+continue testing those gestures concurrently with typing in another app.
+A focus change after injection begins can race with already posted events;
+interrupted placements are logged and retried after focus returns.
