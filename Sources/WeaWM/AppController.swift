@@ -27,6 +27,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         catch { hud.show("Invalid configuration: \(error)"); configManager = ConfigurationManager(url: Self.configURL, fallback: .default); apply(.default) }
         buildMenu()
         keyboard.handler = { [weak self] event, diagnosticID in MainActor.assumeIsolated { self?.handle(event, diagnosticID: diagnosticID) ?? .passThrough } }
+        keyboard.callbackTimingHandler = { [weak self] diagnosticID, elapsed in
+            guard let diagnosticID else { return }
+            MainActor.assumeIsolated { self?.diagnostics?.record(diagnosticID, "tap-callback-end elapsed=\(elapsed)") }
+        }
         keyboard.canReenable = { AccessibilityProvider.trusted }
         keyboard.resetHandler = { [weak self] reason in MainActor.assumeIsolated { self?.diagnostics?.record(nil, "tap-disabled reason=\(reason)"); self?.handleTapDisabled() } }
         keyboard.recoveryHandler = { [weak self] succeeded in MainActor.assumeIsolated { self?.handleTapRecovery(succeeded) } }
@@ -67,7 +71,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         let started = CFAbsoluteTimeGetCurrent()
         var next = input!
-        let result = next.handle(event, authorized: AccessibilityProvider.trusted, tapIsHealthy: keyboard.isHealthy, secureInputEnabled: IsSecureEventInputEnabled(), captureTarget: { [weak self] _ in self?.captureTarget() == true }, targetIsValid: { [weak self] in self?.deferredEffects.target?.window.isValid() == true })
+        let result = next.handle(event, authorized: AccessibilityProvider.trusted, tapIsHealthy: keyboard.isHealthy, secureInputEnabled: IsSecureEventInputEnabled(), captureTarget: { [weak self] _ in self?.captureTarget() == true }, targetIsValid: { [weak self] in guard let self else { return false }; return self.measured("input.validate-target") { self.deferredEffects.target?.window.isValid() == true } })
         let elapsed = CFAbsoluteTimeGetCurrent() - started
         if elapsed >= 0.05 {
             logger.error("Slow event handling event=\(String(describing: event), privacy: .public) elapsed=\(elapsed, privacy: .public)s")
@@ -93,14 +97,26 @@ final class AppController: NSObject, NSApplicationDelegate {
         // on the next main-run-loop turn.
         let batch = deferredEffects.prepare(result)
         if !result.effects.isEmpty {
-            DispatchQueue.main.async { [weak self] in self?.apply(batch, diagnosticID: diagnosticID) }
+            let enqueued = ProcessInfo.processInfo.systemUptime
+            DispatchQueue.main.async { [weak self] in
+                if let diagnosticID { self?.diagnostics?.record(diagnosticID, "batch-queue-delay elapsed=\(ProcessInfo.processInfo.systemUptime - enqueued)") }
+                self?.apply(batch, diagnosticID: diagnosticID)
+            }
         }
         return result.decision
     }
+    private func measured<T>(_ name: String, _ operation: () throws -> T) rethrows -> T {
+        guard let diagnostics, let diagnosticGesture else { return try operation() }
+        return try diagnostics.measure(diagnosticGesture, name, operation)
+    }
+
     private func captureTarget() -> Bool {
         do {
-            let window = try AccessibilityProvider.focusedWindow()
-            guard let screen = screen(for: try window.frame()) else { deferredEffects.target = nil; return false }
+            let window = try measured("capture.focused-window") { try AccessibilityProvider.focusedWindow() }
+            if let diagnosticGesture, let diagnostics {
+                window.diagnosticHandler = { [weak diagnostics] stage in diagnostics?.record(diagnosticGesture, stage) }
+            }
+            guard let screen = screen(for: try measured("capture.frame") { try window.frame() }) else { deferredEffects.target = nil; return false }
             if let diagnosticGesture { diagnostics?.record(diagnosticGesture, "capture-target pid=\(window.id.pid) token=\(window.id.token)") }
             deferredEffects.target = TargetContext(window: window, screen: screen)
             return true
@@ -128,19 +144,22 @@ final class AppController: NSObject, NSApplicationDelegate {
         for effect in batch.result.effects {
             switch effect {
             case .showOverlay(let mode):
+                if let diagnosticID, let diagnostics {
+                    overlay.diagnosticHandler = { [weak diagnostics] stage in diagnostics?.record(diagnosticID, stage) }
+                } else { overlay.diagnosticHandler = nil }
                 guard let target = batch.target else { abandonInput(); return }
-                if overlayEnabled { overlay.show(on: target.screen, mode: mode, keypad: configManager.active.keypad, compact: configManager.active.compact, cancelLabel: configManager.active.cancelKey.rawValue) }
-            case .updateSelection(let cells, let status): overlay.update(cells, status: status)
-            case .cancelOverlay: overlay.cancel()
+                if overlayEnabled { measured("overlay.show") { overlay.show(on: target.screen, mode: mode, keypad: configManager.active.keypad, compact: configManager.active.compact, cancelLabel: configManager.active.cancelKey.rawValue) } }
+            case .updateSelection(let cells, let status): measured("overlay.update") { overlay.update(cells, status: status) }
+            case .cancelOverlay: measured("overlay.cancel") { overlay.cancel() }
             case .commit(let mode, let selected):
-                guard AccessibilityProvider.trusted, let target = batch.target, target.window.isValid() else {
+                guard AccessibilityProvider.trusted, let target = batch.target, measured("commit.validate-target", { target.window.isValid() }) else {
                     if let diagnosticID { diagnostics?.record(diagnosticID, "commit-skipped target-or-permission-invalid") }
                     abandonInput(); return
                 }
                 if let diagnosticID { diagnostics?.record(diagnosticID, "commit-start pid=\(target.window.id.pid) token=\(target.window.id.token) selections=\(selected.count)") }
-                commit(mode: mode, selected: selected, window: target.window, screen: target.screen)
+                measured("commit.apply") { commit(mode: mode, selected: selected, window: target.window, screen: target.screen) }
                 if let diagnosticID { diagnostics?.record(diagnosticID, "commit-end") }
-            case .dismissOverlay: overlay.dismiss()
+            case .dismissOverlay: measured("overlay.dismiss") { overlay.dismiss() }
             case .releaseTarget: break // Released synchronously when the batch was prepared.
             case .notice(.secureInputEnabled):
                 let now = ProcessInfo.processInfo.systemUptime

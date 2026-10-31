@@ -5,6 +5,7 @@ import WeaWMCore
 final class KeyboardTap {
     enum DisableReason { case timeout, userInput, unexpectedEvent }
     var handler: ((GestureEvent, UInt32?) -> InputDecision)?
+    var callbackTimingHandler: ((UInt32?, Double) -> Void)?
     var resetHandler: ((DisableReason) -> Void)?
     var recoveryHandler: ((Bool) -> Void)?
     var canReenable: (() -> Bool)?
@@ -17,6 +18,9 @@ final class KeyboardTap {
         let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
         tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: CGEventMask(mask), callback: { _, type, event, context in
             guard let context else { return Unmanaged.passUnretained(event) }; let owner = Unmanaged<KeyboardTap>.fromOpaque(context).takeUnretainedValue()
+            let started = ProcessInfo.processInfo.systemUptime
+            let diagnosticID = DiagnosticEventTag.decode(event.getIntegerValueField(.eventSourceUserData))
+            defer { owner.callbackTimingHandler?(diagnosticID, ProcessInfo.processInfo.systemUptime - started) }
             if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
                 let reason: DisableReason = type == .tapDisabledByTimeout ? .timeout : .userInput
                 owner.logger.error("Event tap disabled: \(String(describing: reason), privacy: .public)")
@@ -24,7 +28,6 @@ final class KeyboardTap {
                 return Unmanaged.passUnretained(event)
             }
             guard let translated = owner.translate(type, event) else { owner.resetHandler?(.unexpectedEvent); return Unmanaged.passUnretained(event) }
-            let diagnosticID = DiagnosticEventTag.decode(event.getIntegerValueField(.eventSourceUserData))
             let decision = owner.handler?(translated, diagnosticID) ?? .passThrough
             return decision == .consume ? nil : Unmanaged.passUnretained(event)
         }, userInfo: Unmanaged.passUnretained(self).toOpaque())

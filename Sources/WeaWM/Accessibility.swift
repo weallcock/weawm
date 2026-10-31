@@ -8,19 +8,27 @@ enum WindowError: Error { case noWindow, notMovable, notResizable, invalid, time
 final class AXWindow {
     let element: AXUIElement
     let id: WindowID
+    var diagnosticHandler: ((String) -> Void)?
+    private func timed<T>(_ stage: String, _ operation: () -> T) -> T {
+        guard let diagnosticHandler else { return operation() }
+        let started = ProcessInfo.processInfo.systemUptime
+        diagnosticHandler("ax-begin name=\(stage)")
+        defer { diagnosticHandler("ax-end name=\(stage) elapsed=\(ProcessInfo.processInfo.systemUptime - started)") }
+        return operation()
+    }
     init(element: AXUIElement, pid: pid_t) {
         self.element = element
         self.id = WindowID(pid: pid, token: Self.windowToken(element: element, pid: pid))
     }
     private func value<T>(_ attribute: String, as: T.Type) throws -> T {
-        var result: CFTypeRef?; let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &result)
+        var result: CFTypeRef?; let error = timed("read.\(attribute)") { AXUIElementCopyAttributeValue(element, attribute as CFString, &result) }
         guard error == .success, let typed = result as? T else { throw WindowError.invalid }; return typed
     }
     func bool(_ attribute: String) -> Bool { (try? value(attribute, as: NSNumber.self).boolValue) ?? false }
     func isValid() -> Bool { !bool(kAXMinimizedAttribute) && isSettable(kAXPositionAttribute) && (try? frame()) != nil }
     func isSettable(_ attribute: String) -> Bool {
         var result = DarwinBoolean(false)
-        return AXUIElementIsAttributeSettable(element, attribute as CFString, &result) == .success && result.boolValue
+        return timed("settable.\(attribute)") { AXUIElementIsAttributeSettable(element, attribute as CFString, &result) } == .success && result.boolValue
     }
     func frame() throws -> WMRect {
         let p: AXValue = try value(kAXPositionAttribute, as: AXValue.self), s: AXValue = try value(kAXSizeAttribute, as: AXValue.self)
@@ -37,13 +45,13 @@ final class AXWindow {
             if intermediate != old.size {
                 var shrinking = CGSize(width: intermediate.width, height: intermediate.height)
                 guard let value = AXValueCreate(.cgSize, &shrinking),
-                      AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value) == .success
+                      timed("set.pre-shrink", { AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value) }) == .success
                 else { try? restore(old); throw WindowError.notResizable }
             }
             var initialPoint = CGPoint(x: frame.minX, y: frame.minY)
-            guard let pv = AXValueCreate(.cgPoint, &initialPoint), AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pv) == .success else { try? restore(old); throw WindowError.notMovable }
+            guard let pv = AXValueCreate(.cgPoint, &initialPoint), timed("set.position", { AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pv) }) == .success else { try? restore(old); throw WindowError.notMovable }
         }
-        guard let sv = AXValueCreate(.cgSize, &size), AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sv) == .success else { try? restore(old); throw WindowError.notResizable }
+        guard let sv = AXValueCreate(.cgSize, &size), timed("set.size", { AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sv) }) == .success else { try? restore(old); throw WindowError.notResizable }
         let constrained = try self.frame()
         // Preserve the selected region's anchored edge when an application
         // accepts a different size (for example, a terminal's cell increments).
@@ -51,7 +59,7 @@ final class AXWindow {
             x: frame.minX + (frame.size.width - constrained.size.width) * anchor.x,
             y: frame.minY + (frame.size.height - constrained.size.height) * anchor.y
         )
-        guard let pv = AXValueCreate(.cgPoint, &point), AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pv) == .success else { try? restore(old); throw WindowError.notMovable }
+        guard let pv = AXValueCreate(.cgPoint, &point), timed("set.position", { AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pv) }) == .success else { try? restore(old); throw WindowError.notMovable }
         return try self.frame()
     }
     private func restore(_ frame: WMRect) throws {

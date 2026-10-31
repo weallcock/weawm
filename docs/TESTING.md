@@ -90,3 +90,17 @@ conditions limit conclusions and must not be mistaken for lost keyboard events.
 No received entries for a sent gesture, activation without selection, a discarded
 batch, and a completed frame mutation are distinguishable outcomes; the logs
 alone do not establish why macOS withheld or redirected an event.
+
+### Timeout stage timing
+
+Marked gestures include `stage-begin`/`stage-end` around target capture,
+validation, overlay show/update/draw/dismiss, and commit application. Individual
+AX calls have `ax-begin`/`ax-end` entries naming the attribute or mutation (never
+attribute contents). `batch-queue-delay` measures the wait before deferred work;
+`tap-callback-end` measures the full callback apart from its final timing record.
+A separate 250ms probe reports main-queue delays >=50ms and outstanding probes
+>=250ms (at most one report per second while blocked). It keeps only one pending
+main-queue probe. These probes run only with diagnostics enabled, retain the
+existing bounded writer, and do not perform disk I/O in the event callback.
+A long stage or AX call localizes a delay; a probe delay alone does not identify
+the operation responsible. The harness still fails missed placements normally.

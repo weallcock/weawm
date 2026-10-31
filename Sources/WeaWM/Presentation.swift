@@ -2,8 +2,12 @@ import AppKit
 import WeaWMCore
 
 final class OverlayView: NSView {
+    var diagnosticHandler: ((String) -> Void)?
     var mode: LayoutMode = .thirds; var selected: Set<Int> = []; var status: SelectionStatus = .valid; var canceled = false; var labels: [Int: String] = [:]; var focusLabel = "0  Focus / Restore"; var cancelLabel = "rightCommand"
     override func draw(_ dirtyRect: NSRect) {
+        let started = ProcessInfo.processInfo.systemUptime
+        diagnosticHandler?("stage-begin name=overlay.draw")
+        defer { diagnosticHandler?("stage-end name=overlay.draw elapsed=\(ProcessInfo.processInfo.systemUptime - started)") }
         NSColor.black.withAlphaComponent(0.64).setFill(); bounds.fill()
         let layout = OverlayLayout.forMode(mode), footerHeight: CGFloat = layout.showsFocusLegend ? 54 : 0
         let gridBounds = NSRect(x: bounds.minX, y: bounds.minY + footerHeight, width: bounds.width, height: bounds.height - footerHeight)
@@ -34,12 +38,13 @@ final class OverlayView: NSView {
 }
 
 @MainActor final class OverlayController {
+    var diagnosticHandler: ((String) -> Void)?
     private var window: NSPanel?
     func show(on screen: NSScreen, mode: LayoutMode, keypad: KeyMapping, compact: KeyMapping, cancelLabel: String) {
         dismiss(); let panel = NSPanel(contentRect: screen.visibleFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .floating; panel.ignoresMouseEvents = true; panel.isOpaque = false; panel.backgroundColor = .clear; panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let view = OverlayView(frame: panel.contentView!.bounds); view.autoresizingMask = [.width, .height]; view.mode = mode
-        view.labels = Dictionary(uniqueKeysWithValues: (1...9).map { digit in (digit, "\(Self.label(keypad.cells[digit]!)) / \(Self.label(compact.cells[digit]!))") }); view.focusLabel = "\(Self.label(keypad.focusSize)) / \(Self.label(compact.focusSize))  Focus / Restore"; view.cancelLabel = cancelLabel; panel.contentView = view; panel.orderFrontRegardless(); window = panel
+        view.labels = Dictionary(uniqueKeysWithValues: (1...9).map { digit in (digit, "\(Self.label(keypad.cells[digit]!)) / \(Self.label(compact.cells[digit]!))") }); view.focusLabel = "\(Self.label(keypad.focusSize)) / \(Self.label(compact.focusSize))  Focus / Restore"; view.cancelLabel = cancelLabel; view.diagnosticHandler = diagnosticHandler; panel.contentView = view; panel.orderFrontRegardless(); window = panel
     }
     func update(_ cells: Set<Int>, status: SelectionStatus) { guard let view = window?.contentView as? OverlayView else { return }; view.selected = cells; view.status = status; view.needsDisplay = true }
     func cancel() { guard let view = window?.contentView as? OverlayView else { return }; view.canceled = true; view.needsDisplay = true }
