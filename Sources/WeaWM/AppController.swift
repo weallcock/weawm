@@ -36,7 +36,13 @@ final class AppController: NSObject, NSApplicationDelegate {
         keyboard.recoveryHandler = { [weak self] succeeded in MainActor.assumeIsolated { self?.handleTapRecovery(succeeded) } }
         if AccessibilityProvider.trusted { if !keyboard.start() { hud.show("Keyboard monitoring is unavailable; input will pass through.") } } else { showOnboarding() }
         let session = ProcessInfo.processInfo.environment["WEAWM_DIAGNOSTIC_SESSION"] ?? "manual"
-        diagnostics?.record(nil, "ready session=\(session) authorized=\(AccessibilityProvider.trusted) tap=\(keyboard.isHealthy)")
+        let readiness = "ready session=\(session) authorized=\(AccessibilityProvider.trusted) tap=\(keyboard.isHealthy)"
+        diagnostics?.record(nil, readiness)
+        // One startup handshake permits comparisons with all detailed tracing off.
+        if let path = ProcessInfo.processInfo.environment["WEAWM_DIAGNOSTIC_READY_FILE"], !path.isEmpty {
+            do { try Data((readiness + "\n").utf8).write(to: URL(fileURLWithPath: path), options: .atomic) }
+            catch { logger.error("Could not write diagnostic readiness file.") }
+        }
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in Task { @MainActor in self?.refreshPermission() } }
     }
     private static var configURL: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/WeaWM/config.toml") }
