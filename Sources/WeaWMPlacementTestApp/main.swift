@@ -31,6 +31,13 @@ private struct Options {
     var displayIndex: Int?
     var reportURL: URL?
     var continuous = false
+    var pacing: PlacementTestPacing = .paced
+    var appTracing = "unknown"
+    var keyDelay: UInt64?
+    var keySettling: UInt64?
+    var idleRange: ClosedRange<UInt64>?
+    var timing: PlacementTestTiming { .init(mode: pacing, keyDelay: keyDelay, settling: keySettling, idle: idleRange) }
+    var pacingLabel: String { keyDelay != nil || keySettling != nil || idleRange != nil ? "custom" : pacing.rawValue }
 
     static func parse(_ arguments: [String]) throws -> Self {
         var result = Self(), index = 0
@@ -48,6 +55,24 @@ private struct Options {
             case "--iterations": result.iterations = try integer("--iterations")
             case "--windows": result.windowCount = try integer("--windows")
             case "--display": result.displayIndex = try integer("--display")
+            case "--key-delay", "--key-settling":
+                let name = arguments[index]
+                let value = try integer(name)
+                guard (0...3_600_000).contains(value) else { throw HarnessError.usage("\(name) requires milliseconds from 0 to 3600000.") }
+                if name == "--key-delay" { result.keyDelay = UInt64(value) }
+                else { result.keySettling = UInt64(value) }
+            case "--idle":
+                index += 1
+                guard index < arguments.count, let range = PlacementTestTiming.parseIdle(arguments[index]) else { throw HarnessError.usage("--idle requires milliseconds or MIN-MAX, from 0 to 3600000.") }
+                result.idleRange = range
+            case "--mode":
+                index += 1
+                guard index < arguments.count, let mode = PlacementTestPacing(rawValue: arguments[index]) else { throw HarnessError.usage("--mode requires paced or stress.") }
+                result.pacing = mode
+            case "--app-tracing":
+                index += 1
+                guard index < arguments.count, ["on", "off", "unknown"].contains(arguments[index]) else { throw HarnessError.usage("Invalid app tracing metadata.") }
+                result.appTracing = arguments[index]
             case "--continuous": result.continuous = true
             case "--report":
                 index += 1
@@ -119,6 +144,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
     private let options: Options
     private var windows: [NSWindow] = []
     private var random: SplitMix64
+    private var pacingRandom: SplitMix64
     private var report: BoundedReport?
     private var stopMonitor: Any?
     private var globalStopMonitor: Any?
@@ -135,6 +161,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
     init(options: Options) {
         self.options = options
         random = SplitMix64(seed: options.seed)
+        pacingRandom = SplitMix64(seed: options.seed ^ 0x504143494E47)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -166,7 +193,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         stopDisplay = display
         let displayIndex = screens.firstIndex(of: display) ?? 0
         let runLength = options.continuous ? "continuous" : String(options.iterations)
-        emit("START seed=\(options.seed) iterations=\(runLength) windows=\(options.windowCount) display=\(displayIndex) visibleFrame=\(NSStringFromRect(display.visibleFrame))")
+        emit("START seed=\(options.seed) iterations=\(runLength) mode=\(options.pacingLabel) app_tracing=\(options.appTracing) key_ms=\(options.timing.keyIntervalMilliseconds) settle_ms=\(options.timing.settlingMilliseconds) idle_ms=\(options.timing.idleRange.lowerBound)-\(options.timing.idleRange.upperBound) windows=\(options.windowCount) display=\(displayIndex) visibleFrame=\(NSStringFromRect(display.visibleFrame))")
 
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -213,9 +240,9 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
                 let chordCount = placement.mode == .half ? configuration.halfModifiers.count : configuration.thirdsModifiers.count
                 emit("SEND iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) targetPid=\(ProcessInfo.processInfo.processIdentifier) targetToken=\(window.windowNumber) case=\(placement.name) modifiers=\(chordCount * 2) downs=\(digits.count) ups=\(digits.count) before=\(NSStringFromRect(before)) expected=\(NSStringFromRect(expected)) secure=\(IsSecureEventInputEnabled())")
                 let postStart = ProcessInfo.processInfo.systemUptime
-                try postGesture(mode: placement.mode, digits: digits, configuration: configuration)
-                emit("SENT iteration=\(iteration) gesture=\(gestureSequence) elapsed=\(ProcessInfo.processInfo.systemUptime - postStart)")
                 do {
+                    try await postGesture(mode: placement.mode, digits: digits, configuration: configuration, window: window)
+                    emit("SENT iteration=\(iteration) gesture=\(gestureSequence) elapsed=\(ProcessInfo.processInfo.systemUptime - postStart)")
                     let actual = try await waitForFrame(expected, window: window)
                     emit("PASS iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) case=\(placement.name) actual=\(NSStringFromRect(actual))")
                     completedCount += 1
@@ -239,6 +266,12 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
                 }
             }
             if stopRequested { break }
+            if options.timing.hasPacing, options.continuous || iteration < options.iterations {
+                let idle = options.timing.idleMilliseconds(randomValue: pacingRandom.next())
+                emit("PACE completed=\(completedCount) settle_ms=\(options.timing.settlingMilliseconds) idle_ms=\(idle)")
+                try await pauseBetweenGestures(milliseconds: options.timing.settlingMilliseconds)
+                try await pauseBetweenGestures(milliseconds: idle)
+            }
             iteration += 1
         }
         let completed = iteration - 1
@@ -306,22 +339,46 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             abs(lhs.width - rhs.width) <= tolerance && abs(lhs.height - rhs.height) <= tolerance
     }
 
-    private func postGesture(mode: LayoutMode, digits: [Int], configuration: AppConfiguration) throws {
+    private func postGesture(mode: LayoutMode, digits: [Int], configuration: AppConfiguration, window: NSWindow) async throws {
         let modifiers = mode == .half ? configuration.halfModifiers : configuration.thirdsModifiers
         let chord = try modifiers.map(modifierDescriptor).sorted { $0.keyCode < $1.keyCode }
         var held: [ModifierDescriptor] = []
+        var pressedKey: CGKeyCode?
+        var sent = false
+        // Release only synthetic keys still held if focus changes mid-gesture.
+        defer {
+            if let pressedKey { try? postKey(pressedKey, down: false, flags: flags(for: held)) }
+            for modifier in held.reversed() {
+                held.removeAll { $0.keyCode == modifier.keyCode }
+                try? postModifier(modifier, down: false, flags: flags(for: held))
+            }
+        }
+        func beforeEvent() async throws {
+            if sent, options.timing.keyIntervalMilliseconds > 0 {
+                try await pause(milliseconds: options.timing.keyIntervalMilliseconds)
+            }
+            if stopRequested { throw HarnessError.stopped }
+            if sessionPaused || IsSecureEventInputEnabled() { throw HarnessError.sessionInterrupted }
+            guard NSApp.isActive, window.isKeyWindow, window.isOnActiveSpace else { throw HarnessError.focusInterrupted }
+            sent = true
+        }
         for modifier in chord {
+            try await beforeEvent()
             held.append(modifier)
             try postModifier(modifier, down: true, flags: flags(for: held))
         }
-        let mapping = configuration.compact
         for digit in digits {
-            guard let key = mapping.cells[digit] else { throw HarnessError.event("No compact mapping for cell \(digit).") }
+            guard let key = configuration.compact.cells[digit] else { throw HarnessError.event("No compact mapping for cell \(digit).") }
             let code = try keyCode(for: key)
+            try await beforeEvent()
+            pressedKey = code
             try postKey(code, down: true, flags: flags(for: held))
+            try await beforeEvent()
             try postKey(code, down: false, flags: flags(for: held))
+            pressedKey = nil
         }
         for modifier in chord.reversed() {
+            try await beforeEvent()
             held.removeAll { $0.keyCode == modifier.keyCode }
             try postModifier(modifier, down: false, flags: flags(for: held))
         }
@@ -388,6 +445,16 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         case .return: return 36
         case .rightCommand: return 54
         case .escape: return 53
+        }
+    }
+
+    private func pauseBetweenGestures(milliseconds: UInt64) async throws {
+        var remaining = milliseconds
+        while remaining > 0 {
+            if stopRequested { throw HarnessError.stopped }
+            let step = min(remaining, 100)
+            try await pause(milliseconds: step)
+            remaining -= step
         }
     }
 
@@ -554,6 +621,12 @@ Usage: ./scripts/run-placement-test.sh [options]
   --iterations N    Number of placements (default: 25)
   --windows N       Number of owned test windows (default: 4)
   --display N       NSScreen index (default: screen containing the pointer)
+  --key-delay MS    Delay between key transitions (default: 35)
+  --key-settling MS  Settling after placement (default: 250)
+  --idle MS|MIN-MAX Idle between placements (default: 1500-2500, seeded)
+  --mode MODE       paced (default) or stress preset; explicit delays override either preset
+                    --key-delay 0 --key-settling 0 --idle 0 is unpaced stress
+                    Durations must be 0..3600000 milliseconds
   --continuous      Repeat until a mouse click on the visible test display (keys do not stop)
 """
 

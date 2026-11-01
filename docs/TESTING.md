@@ -78,7 +78,7 @@ caffeinate -di ./scripts/run-diagnostic-placement-test.sh \
   --seed 54321 --continuous --windows 20 --display 2
 ```
 
-The runner restarts WeaWM with tracing enabled and verifies a fresh readiness
+The runner restarts WeaWM with tracing enabled by default and verifies a fresh startup readiness
 record with an enabled tap and Accessibility permission before starting the test.
 It leaves that WeaWM running after the test ends. `-di` prevents idle display and
 system sleep while the runner is active; locking still pauses the harness.
@@ -122,3 +122,67 @@ Real global keyboard gestures require foreground focus. This harness cannot
 continue testing those gestures concurrently with typing in another app.
 A focus change after injection begins can race with already posted events;
 interrupted placements are logged and retried after focus returns.
+
+## Paced versus stress comparisons
+
+The default is now `--mode paced`:35ms between key transitions,250ms settling
+following each successful placement, then a seeded1.5–2.5s idle interval before
+focusing the next window. `--mode stress` retains120ms focus settling but adds
+no inter-key, post-placement, or idle delays. Pacing uses a separate random stream,
+so the window/case/digit sequence for a seed is unchanged between modes unless
+focus/session interruptions cause retries. Both modes still fail missed frames.
+Paced injection checks focus/Space/session between transitions and releases any
+remaining synthetic keys/modifiers on interruption before waiting to resume.
+
+The diagnostic runner accepts `--tracing on` (default) or `--tracing off`:
+
+```bash
+./scripts/run-diagnostic-placement-test.sh /private/tmp/weawm-release-fix/build/WeaWM.app \
+  --mode paced --tracing off --seed 54321 --iterations 100 --windows 20 --display 2
+```
+
+Tracing off restarts WeaWM with an empty trace path: no detailed event/stage
+logging, diagnostic writer, or main-queue probe. A single atomic startup-ready
+file is still checked to verify Accessibility/tap readiness. Harness reports
+remain bounded and record mode and actual app-tracing state. Off runs cannot
+provide the app-only delay/timeout records; use placement outcomes and observed
+responsiveness rather than infer a missing trace means no stall occurred.
+Only the diagnostic runner controls app tracing; the ordinary harness runner
+leaves the existing app's tracing state unchanged and labels it unknown.
+
+Use the same seed/windows/display for all four combinations: paced/stress with
+tracing on/off. Preserve reports before reusing paths, or set
+`WEAWM_PLACEMENT_REPORT` and `WEAWM_DIAGNOSTIC_REPORT` to distinct existing-directory
+paths. Bounds apply per report pair; named historical reports are additional
+fixed-size files. Short checks establish correct pacing and comparable sequences,
+not long-term reliability. Compare longer runs before treating the fast-only
+failures as a release blocker or as harmless overload.
+
+The placement runner reuses a signature-verified existing harness build when its
+sources, package manifest, app plist, and build script are unchanged. Changing
+mode, seed, tracing, or window count does not rebuild or re-sign it. A stale,
+missing, or invalid build is rebuilt automatically. Set
+`WEAWM_REBUILD_PLACEMENT_TEST=1` to force a rebuild. This avoids repeated signing-
+key password prompts during comparisons without changing keychain permissions.
+
+### Individual timing options (milliseconds)
+
+- `--key-delay 35`: delay between each key/modifier transition.
+- `--key-settling 250`: settle after a successful placement.
+- `--idle 1500-2500`: seeded idle range before the next placement. A single
+  value, such as `--idle 2000`, gives a fixed delay.
+
+These are the defaults. Each explicit option overrides the corresponding value
+from `--mode paced` or `--mode stress`, regardless of argument order. Unspecified
+values retain the preset defaults. All durations must be0–3600000ms. For exactly
+the existing unpaced stress behavior, use:
+
+```bash
+./scripts/run-diagnostic-placement-test.sh /private/tmp/weawm-release-fix/build/WeaWM.app \
+  --key-delay 0 --key-settling 0 --idle 0 \
+  --seed 54321 --continuous --windows 20 --display 2
+```
+
+Timing overrides appear in the START report (`mode=custom`, key_ms, settle_ms,
+idle_ms). The normal120ms focus wait and frame verification remain in effect
+for all settings; zero disables the three additional pacing delays.
