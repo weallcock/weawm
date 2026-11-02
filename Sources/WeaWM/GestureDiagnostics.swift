@@ -7,6 +7,7 @@ import WeaWMCore
 final class GestureDiagnostics: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.allcock.WeaWM.gesture-diagnostics", qos: .utility)
     private let probeQueue = DispatchQueue(label: "com.allcock.WeaWM.main-delay", qos: .utility)
+    private var sampler: PauseSampler?
     private var probeTimer: DispatchSourceTimer?
     private var probePendingAt: Double? // Accessed only by probeQueue.
     private var probeLastNotice = -Double.infinity // Accessed only by probeQueue.
@@ -22,7 +23,18 @@ final class GestureDiagnostics: @unchecked Sendable {
         guard let path = environment["WEAWM_GESTURE_DIAGNOSTICS"], !path.isEmpty else { return nil }
         url = URL(fileURLWithPath: path)
         record(nil, "launch pid=\(ProcessInfo.processInfo.processIdentifier)")
+        if let path = environment["WEAWM_PAUSE_SAMPLES"], !path.isEmpty {
+            sampler = PauseSampler(directory: URL(fileURLWithPath: path)) { [weak self] stage in self?.record(nil, stage) }
+            record(nil, "sampling-enabled threshold_ms=250 cooldown_s=60 slots=3 bytes_per_slot=2097152")
+        }
         startMainQueueProbe()
+        if sampler != nil, environment["WEAWM_VALIDATE_PAUSE_SAMPLER"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                self?.record(nil, "validation-pause begin duration_s=2")
+                Thread.sleep(forTimeInterval: 2)
+                self?.record(nil, "validation-pause end")
+            }
+        }
     }
 
     func measure<T>(_ gesture: UInt32?, _ stage: String, _ operation: () throws -> T) rethrows -> T {
@@ -39,6 +51,7 @@ final class GestureDiagnostics: @unchecked Sendable {
             guard let self else { return }
             let now = ProcessInfo.processInfo.systemUptime
             if let pending = self.probePendingAt {
+                self.sampler?.consider(now: now, stalledSince: pending)
                 if now - pending >= 0.25, now - self.probeLastNotice >= 1 {
                     self.probeLastNotice = now
                     self.record(nil, "main-unresponsive elapsed=\(now - pending)")

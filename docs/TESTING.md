@@ -104,3 +104,37 @@ main-queue probe. These probes run only with diagnostics enabled, retain the
 existing bounded writer, and do not perform disk I/O in the event callback.
 A long stage or AX call localizes a delay; a probe delay alone does not identify
 the operation responsible. The harness still fails missed placements normally.
+
+## Automatic pause stack samples
+
+The diagnostic runner now enables sampling with tracing on by default. Pass
+`--sampling off` to keep stage logs without samples; tracing off always disables
+sampling too. `WEAWM_PAUSE_SAMPLE_DIR` overrides the default harness
+`build/WeaWMPauseSamples` directory. The app itself requires both trace and
+`WEAWM_PAUSE_SAMPLES` paths; ordinary untraced use has no probe or sampler.
+
+A background probe detects a main-queue request pending at least250ms. An
+independent worker launches `/usr/bin/sample PID 1 10 -file /dev/stdout` (one
+second,10ms interval). Only one sampler runs at a time, with60s cooldown and
+at most one sample per stalled probe. An8s watchdog terminates a hung sampler,
+then force-kills it after2s if necessary. No elevated helper or security setting
+changes are made. Permission/launch failures are logged, not bypassed.
+
+`sample-start`, `sample-finish`, `sample-error` and `sample-timeout` correlate
+with trace timestamps. Three rotating `pause-0.txt` through `pause-2.txt` slots
+retain at most2MiB each (6MiB total). Output is drained but truncated in memory
+at the cap; the trace reports truncation. Atomic replacement can temporarily
+use one additional2MiB file. Combined retained default app/harness logs+samples
+are at most26MiB; named historical copies are additional. Samples include thread
+stacks, binary/module paths and process metadata. They are not text/key capture,
+but should be reviewed before sharing externally.
+
+A two-second deliberate validation pause is available only when sampling and
+tracing are configured and `WEAWM_VALIDATE_PAUSE_SAMPLER=1` is set on app launch.
+It runs once, two seconds after startup; do not use this flag in ordinary tests.
+The runner explicitly clears it. Verify a sample overlaps validation-pause and
+contains the sleeping main-thread stack, then relaunch without the flag.
+
+Sampling adds overhead and startup latency; it may miss a short pause or alter
+timing. A stack can localize what WeaWM is doing but does not by itself establish
+whether endpoint security software, another process, or scheduling caused a wait.
