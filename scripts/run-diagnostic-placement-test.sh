@@ -2,12 +2,13 @@
 set -euo pipefail
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 if [[ $# -lt 1 ]]; then
-    echo "usage: $0 /absolute/path/WeaWM.app [--tracing on|off] [placement test options]" >&2
+    echo "usage: $0 /absolute/path/WeaWM.app [--tracing on|off] [--sampling on|off] [placement test options]" >&2
     exit 2
 fi
 app_path="$1"
 shift
 tracing=on
+sampling=on
 test_args=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -17,6 +18,14 @@ while [[ $# -gt 0 ]]; do
                 exit 2
             fi
             tracing="$2"
+            shift 2
+            ;;
+        --sampling)
+            if [[ $# -lt 2 || ( "$2" != on && "$2" != off ) ]]; then
+                echo "--sampling requires on or off." >&2
+                exit 2
+            fi
+            sampling="$2"
             shift 2
             ;;
         --app-tracing)
@@ -42,8 +51,12 @@ fi
 diagnostic_session="$(/usr/bin/uuidgen)"
 /usr/bin/osascript -e 'tell application id "com.allcock.WeaWM" to quit' 2>/dev/null || true
 trace_path=""
+sample_path=""
+if [[ "$tracing" == on && "$sampling" == on ]]; then
+    sample_path="${WEAWM_PAUSE_SAMPLE_DIR:-$repo_dir/build/WeaWMPauseSamples}"
+fi
 if [[ "$tracing" == on ]]; then trace_path="$diagnostic_log"; fi
-/usr/bin/open -n "$app_path" --env "WEAWM_GESTURE_DIAGNOSTICS=$trace_path" --env "WEAWM_DIAGNOSTIC_SESSION=$diagnostic_session" --env "WEAWM_DIAGNOSTIC_READY_FILE=$ready_file"
+/usr/bin/open -n "$app_path" --env "WEAWM_GESTURE_DIAGNOSTICS=$trace_path" --env "WEAWM_DIAGNOSTIC_SESSION=$diagnostic_session" --env "WEAWM_DIAGNOSTIC_READY_FILE=$ready_file" --env "WEAWM_PAUSE_SAMPLES=$sample_path" --env "WEAWM_VALIDATE_PAUSE_SAMPLER="
 ready=false
 for attempt in {1..15}; do
     if [[ -f "$ready_file" ]] && /usr/bin/grep -Fq "ready session=$diagnostic_session authorized=true tap=true" "$ready_file"; then
@@ -59,6 +72,11 @@ if [[ "$ready" != true ]]; then
 fi
 if [[ "$tracing" == on ]]; then
     echo "WeaWM diagnostics: $diagnostic_log (10 MiB maximum including .previous)"
+    if [[ -n "$sample_path" ]]; then
+        echo "Automatic pause samples: $sample_path (3 slots, 2 MiB each; at most one per minute)"
+    else
+        echo "Automatic pause sampling: off"
+    fi
 else
     echo "WeaWM detailed tracing: off (no stage logs or main-queue probe; startup readiness only)"
 fi
