@@ -138,3 +138,21 @@ contains the sleeping main-thread stack, then relaunch without the flag.
 Sampling adds overhead and startup latency; it may miss a short pause or alter
 timing. A stack can localize what WeaWM is doing but does not by itself establish
 whether endpoint security software, another process, or scheduling caused a wait.
+
+## Overlay reuse and compositing
+
+The overlay retains one nonactivating, mouse-transparent panel across gestures.
+Static grid geometry and tight text layers are reused while mode, labels, size,
+or backing scale stay unchanged. Selection updates mutate only layer colors,
+outline path and focus/cancel state, with implicit animations disabled; duplicate
+selections do not schedule visual updates. No custom full-screen bitmap draw is
+performed per key. AppKit tests create views without displaying panels and cover
+cache invalidation, neutral resets and stable layer identities.
+
+Live checks: activate/release repeatedly in half and thirds modes; verify labels,
+valid/invalid selection colors, combined half outlines, Focus / Restore highlight
+and cancellation notice. Reactivation must start neutral. Move between displays
+and change configuration to verify scale/geometry/labels refresh. Trace should
+show one `overlay-panel created` per app launch and `overlay-cache rebuilt=false`
+on repeated same-layout gestures. Repeat the established long paced test with
+Show Overlay enabled; a short pass does not establish long-term responsiveness.
