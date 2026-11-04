@@ -62,6 +62,12 @@ final class GestureTests: XCTestCase {
         }
         XCTAssertEqual(halfGesture([.keypad7, .keypad7]), [.commit(.half, [.cell(7)]), .dismissOverlay])
     }
+    func testAllHalfCornersCommitCellsWithoutTogglingFocus() {
+        for keys: [PhysicalKey] in [[.digit1, .digit7, .digit9, .digit3],
+                                    [.keypad3, .keypad9, .keypad7, .keypad1, .keypad1]] {
+            XCTAssertEqual(halfGesture(keys), [.commit(.half, Set(HalfMode.corners.map(LayoutOperation.cell))), .dismissOverlay])
+        }
+    }
     func testHalfRecognizesOnlyCornersAndFocusSize() {
         for key in [PhysicalKey.keypad2, .keypad4, .keypad6, .keypad8] {
             var machine = machine(); _ = machine.handle(.flags([.leftCommand, .leftOption])); XCTAssertTrue(machine.arm(.half))

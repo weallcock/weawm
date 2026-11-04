@@ -123,10 +123,10 @@ for all settings; zero disables the three additional pacing delays.
 
 ## Focus / Restore exercise coverage
 
-`--coverage all` (default) mixes 44 grid cases, 20 Focus exercises, and 8 cancellation exercises
-(72 exercises with at least two windows).
-`--coverage grid` preserves the old grid-only seeded sequence for regression
-comparisons. `--coverage focus` runs shuffled Focus exercises only. With at least
+`--coverage all` (default) mixes 45 grid cases, 20 Focus exercises, and 8 cancellation exercises
+(73 exercises with at least two windows).
+`--coverage grid` runs grid placements only, including all four half-mode corners.
+Adding this case changes shuffled case order for earlier seeds. `--coverage focus` runs shuffled Focus exercises only. With at least
 two test windows, one 20-exercise cycle includes each combination of half/thirds
 mode, compact/keypad mapping and these scenarios:
 
@@ -136,6 +136,7 @@ mode, compact/keypad mapping and these scenarios:
 - Manually move/resize an expanded test window, then restore its saved frame.
 - Place an expanded window; verify that placement clears only its Focus state,
   and the next expand/restore returns to the new placement rather than the old one.
+  Half mode uses all four corners here to verify full-area placement clears history.
 
 For a single window, only the 12 applicable scenarios are generated. `--iterations`
 counts complete exercises, not individual key gestures: a Focus exercise has

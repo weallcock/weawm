@@ -91,7 +91,7 @@ empty test Space (`2` is an example):
 ./scripts/build.sh release
 caffeinate -di ./scripts/run-diagnostic-placement-test.sh \
   "$PWD/build/WeaWM.app" \
-  --seed 54321 --iterations 72 --windows 20 --display 2 \
+  --seed 54321 --iterations 73 --windows 20 --display 2 \
   --key-delay 20 --key-settling 125 --idle 500-1500
 ```
 

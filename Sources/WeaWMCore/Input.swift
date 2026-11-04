@@ -29,7 +29,6 @@ public enum HalfMode {
         guard digits.isSubset(of: corners), digits.count == operations.count else {
             return .invalid("Selection must form one supported half-mode rectangle.")
         }
-        if digits == corners { return .invalid("Use the configured Focus / Restore key.") }
         let cells = Set(digits.compactMap(GridCell.half))
         return GridGeometry.isFilledRectangle(cells, columns: 2, rows: 2)
             ? .placement(cells)

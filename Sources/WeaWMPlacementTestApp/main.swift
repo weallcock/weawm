@@ -153,7 +153,7 @@ private struct PlacementCase {
                 }
             }
         }
-        let halfDigits = [[1], [3], [7], [9], [1, 3], [1, 7], [3, 9], [7, 9]]
+        let halfDigits = [[1], [3], [7], [9], [1, 3], [1, 7], [3, 9], [7, 9], [1, 3, 7, 9]]
         result += halfDigits.map { digits in
             .init(mode: .half, digits: digits, cells: Set(digits.compactMap(GridCell.half)), divisions: 2)
         }
@@ -465,13 +465,15 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             try await paceFocusStep()
             try await focusStep("restore-after-manual-change", iteration: iteration, index: a, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: originalA, display: display, configuration: configuration)
         case .placementClearsFocus:
-            let grid = PlacementCase(mode: exercise.mode, digits: [1], cells: [exercise.mode == .half ? GridCell.half(1)! : GridCell.keypad(1)!], divisions: exercise.mode == .half ? 2 : 3)
-            let quarter = try expectedFrame(for: grid, on: display, padding: configuration.padding)
-            try await focusStep("place-A", iteration: iteration, index: a, mode: exercise.mode, digits: [1], mapping: exercise.mapping, expected: quarter, display: display, configuration: configuration)
+            let digits = exercise.mode == .half ? [1, 7, 9, 3] : [1]
+            let cells = Set(digits.compactMap { exercise.mode == .half ? GridCell.half($0) : GridCell.keypad($0) })
+            let grid = PlacementCase(mode: exercise.mode, digits: digits, cells: cells, divisions: exercise.mode == .half ? 2 : 3)
+            let placedFrame = try expectedFrame(for: grid, on: display, padding: configuration.padding)
+            try await focusStep("place-A", iteration: iteration, index: a, mode: exercise.mode, digits: digits, mapping: exercise.mapping, expected: placedFrame, display: display, configuration: configuration)
             try await paceFocusStep()
             try await focusStep("expand-A-again", iteration: iteration, index: a, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: full, display: display, configuration: configuration)
             try await paceFocusStep()
-            try await focusStep("restore-to-placement", iteration: iteration, index: a, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: quarter, display: display, configuration: configuration)
+            try await focusStep("restore-to-placement", iteration: iteration, index: a, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: placedFrame, display: display, configuration: configuration)
         }
     }
 

@@ -17,7 +17,7 @@ Default half mode is Left Command + Left Option. Its corner keys are sticky and 
 0  Focus / Restore
 ```
 
-A single corner selects that quarter. Adjacent pairs select a half: `7 9` upper, `1 3` lower, `7 1` left, and `9 3` right. Order is irrelevant and duplicate presses have no effect. Diagonals, any three corners, all four corners, and `0` combined with a corner are invalid. Use `0` alone to toggle focus size. Keys `2`, `4`, `5`, `6`, and `8` are ignored and swallowed during an active half-mode gesture; if no recognized key is selected, releasing the chord silently does nothing.
+A single corner selects that quarter. Adjacent pairs select a half: `7 9` upper, `1 3` lower, `7 1` left, and `9 3` right. Order is irrelevant and duplicate presses have no effect. All four corners fill the padded usable screen area as an ordinary placement, clearing any previous Focus/Restore history. Diagonals, any three corners, and `0` combined with a corner are invalid. Use `0` alone to toggle focus size. Keys `2`, `4`, `5`, `6`, and `8` are ignored and swallowed during an active half-mode gesture; if no recognized key is selected, releasing the chord silently does nothing.
 
 Default thirds mode is Left Command + Left Control. Keys are sticky and additive:
 

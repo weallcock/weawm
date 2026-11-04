@@ -1,7 +1,7 @@
 # Release TODO
 
 Return to publishing the source on GitHub after the remaining correctness checks.
-The optimized overlay passed 35,643 overnight placements. The integrated automated suite passes 82 tests.
+The optimized overlay passed 35,643 overnight placements. The integrated automated suite passes 84 tests.
 The new Focus matrix passed 20/20 cases; mixed coverage passed 64/64 on display 2.
 
 - [x] Add live Focus / Restore harness coverage: expand/restore in both layout
