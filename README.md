@@ -42,3 +42,5 @@ WeaWM has no telemetry and makes no network requests. It does not log typed keys
 WeaWM is a personal project provided as-is, without support, maintenance, compatibility, or response-time commitments. See the [MIT License](LICENSE) for the warranty and liability terms.
 
 See [Installation](docs/INSTALL.md), [Architecture](docs/ARCHITECTURE.md), [Testing](docs/TESTING.md), and the [Manual Test Plan](docs/MANUAL_TEST_PLAN.md).
+
+Development status and remaining publication work: [Release TODO](docs/RELEASE_TODO.md).

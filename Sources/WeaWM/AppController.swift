@@ -25,6 +25,13 @@ final class AppController: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         do { configManager = try ConfigurationManager(url: Self.configURL); apply(configManager.active) }
         catch { hud.show("Invalid configuration: \(error)"); configManager = ConfigurationManager(url: Self.configURL, fallback: .default); apply(.default) }
+        AccessibilityProvider.windowIdentities.onRetire = { [weak self] ids, reason in
+            guard let self else { return }
+            for id in ids {
+                self.states.remove(id)
+                self.diagnostics?.record(nil, "identity-retired pid=\(id.pid) identity=\(id.token) reason=\(reason)")
+            }
+        }
         buildMenu()
         keyboard.handler = { [weak self] event, diagnosticID in MainActor.assumeIsolated { self?.handle(event, diagnosticID: diagnosticID) ?? .passThrough } }
         keyboard.callbackTimingHandler = { [weak self] diagnosticID, elapsed in
@@ -123,7 +130,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 window.diagnosticHandler = { [weak diagnostics] stage in diagnostics?.record(diagnosticGesture, stage) }
             }
             guard let screen = screen(for: try measured("capture.frame") { try window.frame() }) else { deferredEffects.target = nil; return false }
-            if let diagnosticGesture { diagnostics?.record(diagnosticGesture, "capture-target pid=\(window.id.pid) token=\(window.id.token)") }
+            if let diagnosticGesture { diagnostics?.record(diagnosticGesture, "capture-target pid=\(window.id.pid) identity=\(window.id.token)") }
             deferredEffects.target = TargetContext(window: window, screen: screen)
             return true
         }
@@ -162,7 +169,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                     if let diagnosticID { diagnostics?.record(diagnosticID, "commit-skipped target-or-permission-invalid") }
                     abandonInput(); return
                 }
-                if let diagnosticID { diagnostics?.record(diagnosticID, "commit-start pid=\(target.window.id.pid) token=\(target.window.id.token) selections=\(selected.count)") }
+                if let diagnosticID { diagnostics?.record(diagnosticID, "commit-start pid=\(target.window.id.pid) identity=\(target.window.id.token) selections=\(selected.count)") }
                 measured("commit.apply") { commit(mode: mode, selected: selected, window: target.window, screen: target.screen) }
                 if let diagnosticID { diagnostics?.record(diagnosticID, "commit-end") }
             case .dismissOverlay: measured("overlay.dismiss") { overlay.dismiss() }
@@ -320,7 +327,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     @objc private func toggleLogin() { do { if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } } catch { hud.show("Launch at Login could not be changed: \(error.localizedDescription)") }; rebuildMenu() }
     @objc private func openDocs() { let url = Bundle.main.resourceURL?.appendingPathComponent("Documentation/README.md") ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("README.md"); NSWorkspace.shared.open(url) }
     @objc private func quit() { NSApp.terminate(nil) }
-    func applicationWillTerminate(_ notification: Notification) { permissionTimer?.invalidate(); if input != nil { apply(input.shutdown()) }; keyboard.stop() }
+    func applicationWillTerminate(_ notification: Notification) { AccessibilityProvider.windowIdentities.shutdown(); permissionTimer?.invalidate(); if input != nil { apply(input.shutdown()) }; keyboard.stop() }
     private func showOnboarding(force: Bool = false) {
         guard force || !onboardingShown else { return }; onboardingShown = true
         NSApp.activate(ignoringOtherApps: true)

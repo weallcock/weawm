@@ -18,3 +18,21 @@ AppKit screen frames use a bottom-left Y axis; Accessibility frames use a global
 Grid dimensions and rectangle validation are generic, so a quarter grid can be introduced by configuration rather than rewriting geometry. Input operations are conceptual, allowing future monitor-navigation commands. Monitor and Space movement are deliberately absent.
 
 AX objects can invalidate, applications may reject properties, and dialogs may be nonmovable/nonresizable. WeaWM reports these without crashing and does not fight immediate system/application constraints. Window identity and history are process-local and deliberately not persisted.
+
+## Window identity
+
+`AccessibilityWindowIdentities` retains Accessibility elements and compares them
+with Core Foundation `CFEqual`; it never establishes identity from bounds, titles,
+CG window-number matching, pointer addresses, or CF hashes. Each distinct native
+element receives a monotonic app-local token, scoped by PID and kernel process
+birth time. Repeated native references keep their token after moves/resizes;
+coincident windows stay distinct. Tokens and Focus history are not persisted.
+
+Window-destruction notifications retire identities and saved frames; observer
+registration runs on a worker queue to keep extra IPC out of the tap callback.
+Application termination/process-birth changes retire the process's identities.
+If an app does not support destruction notifications, its retained identities are
+cleared at process termination. At the4096-reference cap or unavailable process
+identity, capture fails rather than evict a live identity or guess a match.
+Providers that replace native Accessibility objects are conservatively treated
+as new identities; geometry is never used to inherit another object's saved state.

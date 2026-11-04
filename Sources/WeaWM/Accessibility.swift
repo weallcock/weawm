@@ -3,7 +3,7 @@ import ApplicationServices
 import OSLog
 import WeaWMCore
 
-enum WindowError: Error { case noWindow, notMovable, notResizable, invalid, timeout }
+enum WindowError: Error { case noWindow, notMovable, notResizable, invalid, timeout, identityUnavailable }
 
 final class AXWindow {
     let element: AXUIElement
@@ -16,9 +16,9 @@ final class AXWindow {
         defer { diagnosticHandler("ax-end name=\(stage) elapsed=\(ProcessInfo.processInfo.systemUptime - started)") }
         return operation()
     }
-    init(element: AXUIElement, pid: pid_t) {
+    init(element: AXUIElement, id: WindowID) {
         self.element = element
-        self.id = WindowID(pid: pid, token: Self.windowToken(element: element, pid: pid))
+        self.id = id
     }
     private func value<T>(_ attribute: String, as: T.Type) throws -> T {
         var result: CFTypeRef?; let error = timed("read.\(attribute)") { AXUIElementCopyAttributeValue(element, attribute as CFString, &result) }
@@ -67,35 +67,11 @@ final class AXWindow {
         if let sv = AXValueCreate(.cgSize, &size) { AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sv) }
         if let pv = AXValueCreate(.cgPoint, &point) { AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pv) }
     }
-    private static func windowToken(element: AXUIElement, pid: pid_t) -> UInt {
-        // AXUIElement identity is not stable across fresh lookups. Match its frame
-        // to the owning process's Core Graphics window so focus state remains
-        // attached to the same window; fall back to CFHash when no close match exists.
-        var positionValue: CFTypeRef?, sizeValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionValue) == .success,
-              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeValue) == .success,
-              let positionValue, let sizeValue,
-              CFGetTypeID(positionValue) == AXValueGetTypeID(), CFGetTypeID(sizeValue) == AXValueGetTypeID() else { return CFHash(element) }
-        let positionAX = unsafeDowncast(positionValue, to: AXValue.self), sizeAX = unsafeDowncast(sizeValue, to: AXValue.self)
-        var position = CGPoint.zero, size = CGSize.zero
-        guard AXValueGetValue(positionAX, .cgPoint, &position), AXValueGetValue(sizeAX, .cgSize, &size),
-              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return CFHash(element) }
-        let frame = CGRect(origin: position, size: size)
-        let matches = windows.compactMap { info -> (UInt, CGFloat)? in
-            guard (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
-                  (info[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
-                  let number = info[kCGWindowNumber as String] as? NSNumber,
-                  let bounds = info[kCGWindowBounds as String] as? NSDictionary,
-                  let candidate = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
-            let difference = abs(candidate.minX-frame.minX) + abs(candidate.minY-frame.minY) + abs(candidate.width-frame.width) + abs(candidate.height-frame.height)
-            return (number.uintValue, difference)
-        }
-        guard let match = matches.min(by: { $0.1 < $1.1 }), match.1 <= 8 else { return CFHash(element) }
-        return match.0
-    }
+
 }
 
 @MainActor enum AccessibilityProvider {
+    static let windowIdentities = AccessibilityWindowIdentities()
     private static let logger = Logger(subsystem: "com.allcock.WeaWM", category: "accessibility")
     static var trusted: Bool { AXIsProcessTrusted() }
     static func prompt() { AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) }
@@ -124,10 +100,13 @@ final class AXWindow {
             }
 
             for candidate in candidates {
-                let window = AXWindow(element: candidate, pid: pid)
+                let window = AXWindow(element: candidate, id: WindowID(pid: pid, token: 0))
                 AXUIElementSetMessagingTimeout(candidate, 1.0)
                 guard !window.bool(kAXMinimizedAttribute), window.isSettable(kAXPositionAttribute) else { continue }
-                if (try? window.frame()) != nil { return window }
+                if (try? window.frame()) != nil {
+                    let id = try windowIdentities.resolve(candidate, pid: pid)
+                    return AXWindow(element: candidate, id: id)
+                }
             }
             logger.error("No usable AX window for focused application pid=\(pid, privacy: .public)")
         }

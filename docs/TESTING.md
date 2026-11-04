@@ -156,3 +156,16 @@ and change configuration to verify scale/geometry/labels refresh. Trace should
 show one `overlay-panel created` per app launch and `overlay-cache rebuilt=false`
 on repeated same-layout gestures. Repeat the established long paced test with
 Show Overlay enabled; a short pass does not establish long-term responsiveness.
+
+## Native window identity regression checks
+
+Core tests verify fresh references after geometry changes, coincident windows,
+intentional hash collisions, closure, PID reuse and capacity failure. Adapter
+coverage verifies CFEqual across separately created native AX references. The
+live harness's Focus cases must verify stable restore through fresh window
+lookups, two expanded windows sharing geometry, manual adjustments, and
+interleaved placements. After the test process closes its windows/exits, diagnostic
+`identity-retired` records should show stale saved identities being cleared.
+The private geometry-to-CG-number heuristic has been removed. App `identity=`
+is now a local monotonic native-element token, not `targetWindowNumber=` from the
+harness; do not compare their numeric values as if they were the same namespace.
