@@ -15,9 +15,10 @@ The new Focus matrix passed 20/20 cases; mixed coverage passed 64/64 on display 
 - [x] Integrate the release fixes and test harness into main; reconcile package,
   shared helpers and testing documentation.
 - [ ] Finish the remaining manual release matrix: permission revocation/regrant,
-  menu toggles/login items and installation lifecycle. Combined automated/live
+  actual login/logout startup and installation lifecycle. Combined automated/live
   checks pass; user confirmed normal placements, cancellation, all three displays,
-  Space isolation and Secure Input recovery on the installed app.
+  Space isolation, Secure Input recovery, overlay/HUD toggles, invalid selection
+  and Launch at Login registration toggles on the installed app.
 - [x] Add docs/DEBUGGING.md covering symptoms, Secure Input utility and advisory
   owners, tracing/correlation, sampling integration, bounded reports/privacy,
   harness controls and an implementation map. Link it from README/Installation/
