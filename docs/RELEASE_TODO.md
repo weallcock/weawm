@@ -1,7 +1,7 @@
 # Release TODO
 
 Return to publishing the source on GitHub after the remaining correctness checks.
-The optimized overlay passed35,643 overnight placements. Current automated suites pass73 release and66 harness tests.
+The optimized overlay passed35,643 overnight placements. The integrated automated suite passes80 tests.
 The new Focus matrix passed20/20 cases; mixed coverage passed64/64 on display2.
 
 - [x] Add live Focus / Restore harness coverage: expand/restore in both layout
@@ -9,7 +9,7 @@ The new Focus matrix passed20/20 cases; mixed coverage passed64/64 on display2.
   expanded windows with identical frames; manually resized expanded window.
 - [x] Replace geometry-based window identity with retained native Accessibility
   equality; cover coincident windows, fresh lookups, closure and process reuse.
-- [ ] Integrate the release fixes and test harness into main; reconcile package,
+- [x] Integrate the release fixes and test harness into main; reconcile package,
   shared helpers and testing documentation.
 - [ ] Run combined automated/live checks and finish outstanding manual release
   checks for permissions, installation, login items, displays and Spaces.
