@@ -1,7 +1,7 @@
 import Foundation
 
 public enum InputDecision: Equatable, Sendable { case passThrough, consume, resetAndPassThrough }
-public enum InputNotice: Equatable, Sendable { case accessibilityRequired, focusedWindowUnavailable, inputTapUnavailable }
+public enum InputNotice: Equatable, Sendable { case accessibilityRequired, focusedWindowUnavailable, inputTapUnavailable, secureInputEnabled }
 public enum InputSafetyEffect: Equatable, Sendable {
     case showOverlay(LayoutMode)
     case updateSelection(Set<Int>, SelectionStatus)
@@ -29,6 +29,7 @@ public struct InputSafetyCoordinator: Sendable {
         _ event: GestureEvent,
         authorized: Bool,
         tapIsHealthy: Bool,
+        secureInputEnabled: Bool = false,
         captureTarget: (LayoutMode) -> Bool,
         targetIsValid: () -> Bool
     ) -> InputResult {
@@ -41,6 +42,7 @@ public struct InputSafetyCoordinator: Sendable {
                 return effects.isEmpty ? .init() : reset()
             }
             guard authorized else { return reset(notice: .accessibilityRequired) }
+            guard !secureInputEnabled else { return secureInputBlocked() }
             guard captureTarget(mode) else { return reset(notice: .focusedWindowUnavailable) }
             guard machine.arm(mode) else { return reset() }
             targetReady = true; overlayVisible = true
@@ -48,16 +50,19 @@ public struct InputSafetyCoordinator: Sendable {
         }
 
         guard authorized else { return reset(notice: .accessibilityRequired) }
-        let cancellationEvent: Bool = {
-            if case .keyDown(let key) = event { return key == machine.cancel }
-            if case .flags(let modifiers) = event { return machine.cancel == .rightCommand && modifiers.contains(.rightCommand) }
-            return false
-        }()
-        if !cancellationEvent {
-            guard targetReady, targetIsValid() else { return reset(notice: .focusedWindowUnavailable) }
-        }
+        guard !secureInputEnabled else { return secureInputBlocked() }
+        // The target was validated when the gesture armed. Do not make selection
+        // swallowing depend on repeated AX queries: applications can transiently
+        // reject those queries even though the captured window remains usable.
+        // Revalidate immediately before commit, while cancellation remains an
+        // unconditional escape hatch that deliberately returns input to macOS.
+        guard targetReady else { return reset() }
 
         let gestureEffects = machine.handle(event)
+        if gestureEffects.contains(where: { if case .commit = $0 { return true }; return false }),
+           !targetIsValid() {
+            return reset(notice: .focusedWindowUnavailable)
+        }
         var result = InputResult()
         for effect in gestureEffects {
             switch effect {
@@ -89,6 +94,8 @@ public struct InputSafetyCoordinator: Sendable {
         tapHealthy = false
         return reset(preserveTapHealth: true)
     }
+
+    public mutating func secureInputBlocked() -> InputResult { reset(notice: .secureInputEnabled) }
 
     public mutating func unexpectedInput() -> InputResult { reset() }
 

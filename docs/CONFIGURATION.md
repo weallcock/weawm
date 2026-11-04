@@ -1,5 +1,7 @@
 # Configuration
 
+[Back to project overview](../README.md)
+
 Configuration lives at `~/Library/Application Support/WeaWM/config.toml`. It is created once and never overwritten on upgrade. Use the menu to open or atomically reload it. A failed reload reports line context where feasible and leaves the last valid configuration active.
 
 ```toml

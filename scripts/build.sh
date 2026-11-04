@@ -7,10 +7,12 @@ cd "$repo_dir"
 swift build -c "$configuration"
 binary_path="$(swift build -c "$configuration" --show-bin-path)/WeaWM"
 app_dir="$repo_dir/build/WeaWM.app"
+if [[ "$app_dir" != "$repo_dir/build/WeaWM.app" ]]; then echo "Refusing unsafe build path: $app_dir" >&2; exit 1; fi
+/bin/rm -rf "$app_dir"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources/Documentation"
 cp "$binary_path" "$app_dir/Contents/MacOS/WeaWM"
 cp "$repo_dir/Resources/Info.plist" "$app_dir/Contents/Info.plist"
-cp "$repo_dir"/*.md "$app_dir/Contents/Resources/Documentation/"
+cp "$repo_dir/README.md" "$repo_dir/LICENSE" "$repo_dir/docs/"*.md "$app_dir/Contents/Resources/Documentation/"
 identity="${WEAWM_CODESIGN_IDENTITY:-WeaWM Local Code Signing}"
 if ! security find-identity -v -p codesigning | grep -Fq "\"$identity\""; then
     cat >&2 <<EOF

@@ -11,6 +11,7 @@ let package = Package(
     targets: [
         .target(name: "WeaWMCore"),
         .executableTarget(name: "WeaWM", dependencies: ["WeaWMCore"]),
-        .testTarget(name: "WeaWMCoreTests", dependencies: ["WeaWMCore"])
+        .testTarget(name: "WeaWMCoreTests", dependencies: ["WeaWMCore"]),
+        .testTarget(name: "WeaWMPresentationTests", dependencies: ["WeaWM", "WeaWMCore"])
     ]
 )

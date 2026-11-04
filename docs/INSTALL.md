@@ -1,14 +1,16 @@
 # Installation
 
+[Back to project overview](../README.md)
+
 ## Requirements
 
 - macOS 13 Ventura or later.
-- Xcode 15 or later, or matching Xcode Command Line Tools with Swift 6 support. If `swift --version` and the installed SDK disagree, update/select Xcode first.
+- Xcode 16 or later, or matching Xcode Command Line Tools with Swift 6 support. If `swift --version` and the installed SDK disagree, update/select Xcode first.
 - No package manager, App Store, DMG, or third-party dependency is used.
 
+Clone this repository, then from its root:
+
 ```bash
-git clone <repository-url> weawm
-cd weawm
 ./scripts/setup-signing.sh
 ./scripts/build.sh release
 ./scripts/install.sh
@@ -29,7 +31,7 @@ The stable bundle identifier is `com.allcock.WeaWM`; do not rename the certifica
 
 ## Accessibility
 
-On first launch, approve the prompt or open System Settings → Privacy & Security → Accessibility, unlock if required, and enable WeaWM. Return to the menu-bar `⌗` menu and choose the Accessibility status item to recheck; restart is not normally required. If permission is missing or revoked, WeaWM abandons any gesture, stops consuming input, removes the event tap, and leaves the mouse-accessible menu status available.
+On first launch, approve the prompt or open System Settings → Privacy & Security → Accessibility, unlock if required, and enable WeaWM. Return to the WeaWM menu-bar item and choose the Accessibility status item to recheck; restart is not normally required. If permission is missing or revoked, WeaWM abandons any gesture, stops consuming input, removes the event tap, and leaves the mouse-accessible menu status available.
 
 For troubleshooting, remove the existing privacy decision, relaunch, and grant it again:
 

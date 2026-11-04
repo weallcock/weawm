@@ -26,11 +26,11 @@ final class SelectionTests: XCTestCase {
     func testHalfFocusAndEmptyDoNotResolveAsPlacements() {
         XCTAssertEqual(HalfMode.resolve([.focusSize]), .focusSize)
         XCTAssertEqual(HalfMode.resolve([]), .empty)
-        let id = WindowID(pid: 1, token: 1), undo = WMRect(x: 1, y: 2, width: 3, height: 4), focus = WMRect(x: 5, y: 6, width: 7, height: 8)
-        var state = WindowStateStore(); state.recordPlacement(for: id, previous: undo); state.beginFocus(for: id, frame: focus, displayID: 9)
+        let id = WindowID(pid: 1, token: 1), focus = WMRect(x: 5, y: 6, width: 7, height: 8)
+        var state = WindowStateStore(); state.commitFocusAction(.expand(.init(restoreFrame: focus, displayID: 9)), for: id)
         for selection in [HalfMode.resolve([]), HalfMode.resolve([.cell(7), .cell(3)]), HalfMode.resolve(Set(HalfMode.corners.map(LayoutOperation.cell)))] {
             if case .placement = selection { XCTFail("Invalid/empty selection must not place") }
-            XCTAssertEqual(state.undoFrame(for: id), undo); XCTAssertEqual(state.focusState(for: id)?.restoreFrame, focus)
+            XCTAssertEqual(state.focusState(for: id)?.restoreFrame, focus)
         }
     }
     func testOverlayLayoutsKeepHalfAndThirdsDistinct() {

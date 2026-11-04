@@ -1,12 +1,15 @@
 import AppKit
+import OSLog
 import WeaWMCore
 
 final class KeyboardTap {
     enum DisableReason { case timeout, userInput, unexpectedEvent }
-    var handler: ((GestureEvent) -> InputDecision)?
+    var handler: ((GestureEvent, UInt32?) -> InputDecision)?
+    var callbackTimingHandler: ((UInt32?, Double) -> Void)?
     var resetHandler: ((DisableReason) -> Void)?
     var recoveryHandler: ((Bool) -> Void)?
     var canReenable: (() -> Bool)?
+    private let logger = Logger(subsystem: "com.allcock.WeaWM", category: "keyboard")
     private var tap: CFMachPort?; private var source: CFRunLoopSource?
     var isHealthy: Bool { guard let tap else { return false }; return CGEvent.tapIsEnabled(tap: tap) }
     func start() -> Bool {
@@ -15,12 +18,17 @@ final class KeyboardTap {
         let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
         tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: CGEventMask(mask), callback: { _, type, event, context in
             guard let context else { return Unmanaged.passUnretained(event) }; let owner = Unmanaged<KeyboardTap>.fromOpaque(context).takeUnretainedValue()
+            let started = ProcessInfo.processInfo.systemUptime
+            let diagnosticID = DiagnosticEventTag.decode(event.getIntegerValueField(.eventSourceUserData))
+            defer { owner.callbackTimingHandler?(diagnosticID, ProcessInfo.processInfo.systemUptime - started) }
             if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                owner.recover(from: type == .tapDisabledByTimeout ? .timeout : .userInput)
+                let reason: DisableReason = type == .tapDisabledByTimeout ? .timeout : .userInput
+                owner.logger.error("Event tap disabled: \(String(describing: reason), privacy: .public)")
+                owner.recover(from: reason)
                 return Unmanaged.passUnretained(event)
             }
             guard let translated = owner.translate(type, event) else { owner.resetHandler?(.unexpectedEvent); return Unmanaged.passUnretained(event) }
-            let decision = owner.handler?(translated) ?? .passThrough
+            let decision = owner.handler?(translated, diagnosticID) ?? .passThrough
             return decision == .consume ? nil : Unmanaged.passUnretained(event)
         }, userInfo: Unmanaged.passUnretained(self).toOpaque())
         guard let tap else { return false }; source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0); CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes); CGEvent.tapEnable(tap: tap, enable: true)
@@ -33,7 +41,9 @@ final class KeyboardTap {
         resetHandler?(reason)
         guard canReenable?() == true, let tap else { recoveryHandler?(false); return }
         CGEvent.tapEnable(tap: tap, enable: true)
-        recoveryHandler?(CGEvent.tapIsEnabled(tap: tap))
+        let succeeded = CGEvent.tapIsEnabled(tap: tap)
+        logger.info("Event tap recovery succeeded=\(succeeded, privacy: .public)")
+        recoveryHandler?(succeeded)
     }
     private func translate(_ type: CGEventType, _ event: CGEvent) -> GestureEvent? {
         if type == .flagsChanged { return .flags(Self.physicalModifiers(event)) }
@@ -42,11 +52,25 @@ final class KeyboardTap {
         return type == .keyDown ? .keyDown(key) : .keyUp(key)
     }
     private static func physicalModifiers(_ event: CGEvent) -> Set<PhysicalModifier> {
-        var result: Set<PhysicalModifier> = []; let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode)), down = event.flags
-        let pairs: [(CGKeyCode, PhysicalModifier, CGEventFlags)] = [(55,.leftCommand,.maskCommand),(54,.rightCommand,.maskCommand),(58,.leftOption,.maskAlternate),(61,.rightOption,.maskAlternate),(59,.leftControl,.maskControl),(62,.rightControl,.maskControl),(56,.leftShift,.maskShift),(60,.rightShift,.maskShift)]
-        // Query combined flags, retaining already-held sides from the event's keyboard type is impossible; CGEventSource provides side bits.
+        var result: Set<PhysicalModifier> = []
+        let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+        let down = event.flags
+        let pairs: [(CGKeyCode, PhysicalModifier, CGEventFlags)] = [
+            (55, .leftCommand, .maskCommand), (54, .rightCommand, .maskCommand),
+            (58, .leftOption, .maskAlternate), (61, .rightOption, .maskAlternate),
+            (59, .leftControl, .maskControl), (62, .rightControl, .maskControl),
+            (56, .leftShift, .maskShift), (60, .rightShift, .maskShift)
+        ]
+        // Public CGEventFlags expose aggregate modifiers, while their raw value
+        // also carries the legacy device-side bits emitted by flagsChanged. The
+        // keycode pairs below retain the side of the modifier currently changing.
         let sideFlags = down.rawValue
-        let sideMasks: [(UInt64, PhysicalModifier)] = [(1<<3,.leftCommand),(1<<4,.rightCommand),(1<<1,.leftShift),(1<<2,.rightShift),(1<<0,.leftControl),(1<<13,.rightControl),(1<<5,.leftOption),(1<<6,.rightOption)]
+        let sideMasks: [(UInt64, PhysicalModifier)] = [
+            (1 << 3, .leftCommand), (1 << 4, .rightCommand),
+            (1 << 1, .leftShift), (1 << 2, .rightShift),
+            (1 << 0, .leftControl), (1 << 13, .rightControl),
+            (1 << 5, .leftOption), (1 << 6, .rightOption)
+        ]
         for (mask, modifier) in sideMasks where sideFlags & mask != 0 { result.insert(modifier) }
         for (keyCode, modifier, flag) in pairs where code == keyCode && down.contains(flag) { result.insert(modifier) }
         if down.contains(.maskCommand) { result.insert(.command) }
