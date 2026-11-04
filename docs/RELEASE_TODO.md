@@ -26,8 +26,9 @@ The new Focus matrix passed 20/20 cases; mixed coverage passed 64/64 on display 
 - [ ] Review historical local handoffs before the first public push; they are
   excluded from the current tree but remain in Git history. No history rewrite
   has been performed.
-- [ ] Install the final tested app normally in Applications; verify normal use
-  with detailed tracing/sampling disabled (installed copy is currently older).
+- [x] Install the tested main build normally in Applications; verify normal use
+  with detailed tracing/sampling disabled. Signature and configuration preservation
+  verified; user confirmed Accessibility, placements, Focus/Restore and cancellation.
 - [ ] Choose GitHub owner/name/visibility, create repository, configure origin,
   push integrated source and verify CI (no remote is configured yet).
 - [ ] Tag 0.1.0 and write release notes. Binary distribution is a separate choice.
