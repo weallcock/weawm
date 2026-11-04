@@ -5,7 +5,7 @@
 - `WeaWMCore/GridGeometry` calculates shared rounded boundaries, validates arbitrary rectangular cell sets, applies padding, and converts AppKit/Accessibility coordinates.
 - `GestureMachine` explicitly tracks physical modifiers and keys, two-phase activation, sticky selection sets, temporary cancellation bypass, swallowing, and commit timing. A bypass passes all input through and rearms only after keyboard neutrality. `InputSafetyCoordinator` arms the machine only after authorization, tap-health, and target-capture checks, and makes pass-through the default callback decision. `HalfMode` applies the deliberate 2×2 supported-selection policy separately from generic rectangle validation.
 - `ConfigurationParser/Manager` provides dependency-free TOML-subset parsing, validation, first-run creation, and atomic reload.
-- `WindowStateStore` keeps independent in-memory focus-size frames keyed by PID plus live AX object identity. Focus / Restore is a layout-independent operation, normally mapped to `0`. Ordinary placement first moves then resizes so applications adopt the destination display. If that result is constrained, it retries by resizing then moving so an oversized intermediate frame cannot extend beyond a display edge. A constraint is reported only if both orders fail.
+- `WindowStateStore` keeps independent in-memory focus-size frames keyed by PID plus live AX object identity. Focus / Restore is a layout-independent operation, normally mapped to `0`. Ordinary placement shrinks dimensions before relocating and defers growth until after relocation, so an oversized intermediate footprint does not spill onto another display. It retries with the reverse mutation order when the first result differs. The retry tolerance is 1.5 points; the user sees a constraint notice only when the final position or size differs by more than 8 points.
 - `KeyboardTap` uses a session event tap to observe side-specific flags and suppresses an event only for an explicit `consume` decision from a valid armed gesture. Tap-disable notifications reset application state before re-enable; stop and teardown disable, remove, and invalidate the tap.
 - `AccessibilityProvider/AXWindow` captures the focused movable window, applies a requested mutation order, reads the actual frame back, and isolates AX failures.
 - `OverlayController` and `HUDController` use nonactivating, mouse-transparent AppKit panels.
@@ -32,7 +32,15 @@ Window-destruction notifications retire identities and saved frames; observer
 registration runs on a worker queue to keep extra IPC out of the tap callback.
 Application termination/process-birth changes retire the process's identities.
 If an app does not support destruction notifications, its retained identities are
-cleared at process termination. At the4096-reference cap or unavailable process
+cleared at process termination. At the 4096-reference cap or unavailable process
 identity, capture fails rather than evict a live identity or guess a match.
 Providers that replace native Accessibility objects are conservatively treated
 as new identities; geometry is never used to inherit another object's saved state.
+
+## Diagnostics
+
+The optional trace writer, main-queue probe, pause sampler and live harness are
+retained for local troubleshooting. They perform no network requests and detailed
+app diagnostics require explicit launch environment settings. See
+[Debugging](DEBUGGING.md) for the implementation map, activation controls,
+retention bounds and interpretation limits.

@@ -43,6 +43,10 @@ Then quit WeaWM, relaunch the consistently signed installed bundle, grant Access
 
 Launch at Login is **not** enabled by installation or first launch. Toggle it explicitly in the menu. This uses `SMAppService` and requires macOS 13+; macOS may expose the item under System Settings → General → Login Items.
 
+For Secure Input, delayed gestures, bounded traces and automatic stack samples,
+see [Debugging](DEBUGGING.md). Diagnostic runs leave the diagnostic app running;
+quit it and launch the installed app normally to return to ordinary use.
+
 ## Uninstall
 
 ```bash

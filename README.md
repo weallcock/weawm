@@ -17,7 +17,7 @@ Default half mode is Left Command + Left Option. Its corner keys are sticky and 
 0  Focus / Restore
 ```
 
-A single corner selects that quarter. Adjacent pairs select a half: `7 9` upper, `1 3` lower, `7 1` left, and `9 3` right. Order is irrelevant and duplicate presses have no effect. Diagonals, any three corners, all four corners, and `0` combined with a corner are invalid. Use `0` alone to toggle focus size. Keys `2`, `4`, `6`, and `8` are ignored and swallowed during an active half-mode gesture; if no recognized key is selected, releasing the chord silently does nothing.
+A single corner selects that quarter. Adjacent pairs select a half: `7 9` upper, `1 3` lower, `7 1` left, and `9 3` right. Order is irrelevant and duplicate presses have no effect. Diagonals, any three corners, all four corners, and `0` combined with a corner are invalid. Use `0` alone to toggle focus size. Keys `2`, `4`, `5`, `6`, and `8` are ignored and swallowed during an active half-mode gesture; if no recognized key is selected, releasing the chord silently does nothing.
 
 Default thirds mode is Left Command + Left Control. Keys are sticky and additive:
 
@@ -41,6 +41,6 @@ WeaWM has no telemetry and makes no network requests. It does not log typed keys
 
 WeaWM is a personal project provided as-is, without support, maintenance, compatibility, or response-time commitments. See the [MIT License](LICENSE) for the warranty and liability terms.
 
-See [Installation](docs/INSTALL.md), [Architecture](docs/ARCHITECTURE.md), [Testing](docs/TESTING.md), and the [Manual Test Plan](docs/MANUAL_TEST_PLAN.md).
+See [Installation](docs/INSTALL.md), [Architecture](docs/ARCHITECTURE.md), [Testing](docs/TESTING.md), [Debugging](docs/DEBUGGING.md), and the [Manual Test Plan](docs/MANUAL_TEST_PLAN.md).
 
 Development status and remaining publication work: [Release TODO](docs/RELEASE_TODO.md).
