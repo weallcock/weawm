@@ -23,6 +23,33 @@ final class GestureTests: XCTestCase {
         XCTAssertTrue(m.handle(.unmappedKeyUp(49)).isEmpty); XCTAssertFalse(m.bypassed)
         XCTAssertTrue(m.handle(.flags([.leftCommand, .leftControl])).contains(.requestActivation(.thirds)))
     }
+    func testRightCommandDiscardsSelectedPlacementAndFocusThenAllowsFreshGesture() {
+        for mode in [LayoutMode.half, .thirds] {
+            let chord: Set<PhysicalModifier> = mode == .half ? [.leftCommand, .leftOption] : [.leftCommand, .leftControl]
+            for key in [PhysicalKey.digit1, .keypad1, .digit0, .keypad0] {
+                var m = machine()
+                XCTAssertEqual(m.handle(.flags(chord)), [.requestActivation(mode)])
+                XCTAssertTrue(m.arm(mode))
+                _ = m.handle(.keyDown(key))
+                XCTAssertFalse(m.active!.selected.isEmpty)
+                _ = m.handle(.keyUp(key))
+                XCTAssertEqual(m.handle(.flags(chord.union([.rightCommand]))), [.cancelOverlay, .dismissOverlay])
+                XCTAssertNil(m.active)
+                XCTAssertTrue(m.bypassed)
+                // Releasing just right Command must not rearm the held chord.
+                XCTAssertTrue(m.handle(.flags(chord)).isEmpty)
+                XCTAssertTrue(m.bypassed)
+                XCTAssertTrue(m.handle(.flags([])).isEmpty)
+                XCTAssertFalse(m.bypassed)
+                XCTAssertEqual(m.handle(.flags(chord)), [.requestActivation(mode)])
+                XCTAssertTrue(m.arm(mode))
+                _ = m.handle(.keyDown(.digit9))
+                _ = m.handle(.keyUp(.digit9))
+                XCTAssertEqual(m.handle(.flags([])), [.commit(mode, [.cell(9)]), .dismissOverlay])
+            }
+        }
+    }
+
     func testKeysSwallowedAndSetsIdempotent() { var m=machine(); _=m.handle(.flags([.leftCommand,.leftControl])); XCTAssertTrue(m.arm(.thirds)); XCTAssertEqual(m.handle(.keyDown(.escape)),[.swallow]); _=m.handle(.keyDown(.keypad7)); _=m.handle(.keyDown(.keypad7)); XCTAssertEqual(m.active?.selected,[.cell(7)]) }
     func testHalfPairsAreStickyOrderIndependentSets() {
         let pairs: [(PhysicalKey, PhysicalKey, Set<LayoutOperation>)] = [

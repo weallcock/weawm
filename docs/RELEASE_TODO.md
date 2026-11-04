@@ -1,12 +1,15 @@
 # Release TODO
 
 Return to publishing the source on GitHub after the remaining correctness checks.
-The optimized overlay passed35,643 overnight placements. The integrated automated suite passes80 tests.
+The optimized overlay passed35,643 overnight placements. The integrated automated suite passes81 tests.
 The new Focus matrix passed20/20 cases; mixed coverage passed64/64 on display2.
 
 - [x] Add live Focus / Restore harness coverage: expand/restore in both layout
   modes and key mappings; switch A→B, place B, return/restore A; independently
   expanded windows with identical frames; manually resized expanded window.
+- [x] Add right Command cancellation coverage after grid/Focus selection, with
+  unchanged-frame observation and a successful fresh gesture afterward (8/8 live
+  cases passed on display2).
 - [x] Replace geometry-based window identity with retained native Accessibility
   equality; cover coincident windows, fresh lookups, closure and process reuse.
 - [x] Integrate the release fixes and test harness into main; reconcile package,

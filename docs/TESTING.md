@@ -234,7 +234,7 @@ whether endpoint security software, another process, or scheduling caused a wait
 
 ## Focus / Restore exercise coverage
 
-`--coverage all` (default) mixes the original44 grid cases with20 Focus exercises.
+`--coverage all` (default) mixes44 grid cases,20 Focus exercises, and8 cancellation exercises.
 `--coverage grid` preserves the old grid-only seeded sequence for regression
 comparisons. `--coverage focus` runs shuffled Focus exercises only. With at least
 two test windows, one20-exercise cycle includes each combination of half/thirds
@@ -326,3 +326,25 @@ interleaved placements. After the test process closes its windows/exits, diagnos
 The private geometry-to-CG-number heuristic has been removed. App `identity=`
 is now a local monotonic native-element token, not `targetWindowNumber=` from the
 harness; do not compare their numeric values as if they were the same namespace.
+
+## Right Command cancellation coverage
+
+The default `--coverage all` cycle includes eight cancellation exercises: both
+layout modes and compact/keypad mappings, after selecting a grid region or `0`.
+Each sends right Command down/up while the activation chord is still held, then
+releases the chord. It checks the window remains unchanged for one second and
+verifies a fresh gesture moves it successfully. The fixture starts at a different
+frame from either possible placement, so an accidental commit cannot pass as a
+no-op. These cases require `cancel_key = "rightCommand"`; other configurations
+can use `--coverage grid` or `focus`.
+
+Run just this matrix with:
+
+```bash
+./scripts/run-placement-test.sh --coverage cancel --iterations 8 --windows 20 --display 2
+```
+
+Core regression coverage also checks that cancellation discards the selected
+operation, does not rearm while the activation chord remains held, and permits a
+fresh gesture after all keys are released. Live cancellation checks window frames;
+overlay dismissal is verified through core effects and remains a visual manual check.

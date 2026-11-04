@@ -72,7 +72,7 @@ private struct Options {
                 result.pacing = mode
             case "--coverage":
                 index += 1
-                guard index < arguments.count, ["all", "grid", "focus"].contains(arguments[index]) else { throw HarnessError.usage("--coverage requires all, grid, or focus.") }
+                guard index < arguments.count, ["all", "grid", "focus", "cancel"].contains(arguments[index]) else { throw HarnessError.usage("--coverage requires all, grid, focus, or cancel.") }
                 result.coverage = arguments[index]
             case "--app-tracing":
                 index += 1
@@ -116,12 +116,25 @@ private struct PlacementCase {
     let cells: Set<GridCell>
     let divisions: Int
     var focus: FocusExercise? = nil
-    var name: String { focus?.name ?? "\(mode.rawValue):\(digits.map(String.init).joined(separator: ","))" }
+    var cancellationMapping: TestKeyboardMapping? = nil
+    var name: String {
+        if let mapping = cancellationMapping { return "cancel:\(mode.rawValue):\(mapping.rawValue):\(digits[0] == 0 ? "focus" : "grid")" }
+        return focus?.name ?? "\(mode.rawValue):\(digits.map(String.init).joined(separator: ","))" }
     static func cases(coverage: String, windowCount: Int) -> [Self] {
-        var result = coverage == "focus" ? [] : all
-        if coverage != "grid" {
+        var result = coverage == "all" || coverage == "grid" ? all : []
+        if coverage == "all" || coverage == "focus" {
             result += FocusExercise.all(windowCount: windowCount).map {
                 Self(mode: $0.mode, digits: [0], cells: [], divisions: $0.mode == .half ? 2 : 3, focus: $0)
+            }
+        }
+        if coverage == "all" || coverage == "cancel" {
+            for mode in [LayoutMode.half, .thirds] {
+                for mapping in TestKeyboardMapping.allCases {
+                    for digit in [1, 0] {
+                        result.append(Self(mode: mode, digits: [digit], cells: [], divisions: mode == .half ? 2 : 3,
+                                           cancellationMapping: mapping))
+                    }
+                }
             }
         }
         return result
@@ -238,6 +251,14 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
                 if stopRequested { break }
                 let attemptStartFrame = window.frame
                 do {
+                    if let mapping = placement.cancellationMapping {
+                        try await runCancellationExercise(placement, mapping: mapping, iteration: iteration,
+                                                          windowIndex: windowIndex, display: display, configuration: configuration)
+                        completedCount += 1
+                        completed = true
+                        emit("PASS iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) case=\(placement.name)")
+                        continue
+                    }
                     if let exercise = placement.focus {
                         try await runFocusExercise(exercise, iteration: iteration, windowIndex: windowIndex, display: display, configuration: configuration)
                         completedCount += 1
@@ -361,6 +382,43 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         return actual
     }
 
+    private func runCancellationExercise(_ exercise: PlacementCase, mapping: TestKeyboardMapping,
+                                         iteration: Int, windowIndex: Int, display: NSScreen,
+                                         configuration: AppConfiguration) async throws {
+        guard configuration.cancelKey == .rightCommand else {
+            throw HarnessError.usage("Right Command cancellation coverage requires cancel_key = rightCommand; use --coverage grid or focus with another configured cancel key.")
+        }
+        let original = try await focusFixture(iteration: iteration, index: windowIndex, mapping: mapping,
+                                              display: display, configuration: configuration)
+        try await focusWindow(windowIndex, display: display)
+        let window = windows[windowIndex]
+        gestureSequence &+= 1
+        let chordCount = exercise.mode == .half ? configuration.halfModifiers.count : configuration.thirdsModifiers.count
+        emit("SEND iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) targetPid=\(ProcessInfo.processInfo.processIdentifier) targetWindowNumber=\(window.windowNumber) step=right-command-cancel mapping=\(mapping.rawValue) modifiers=\(chordCount * 2 + 2) downs=1 ups=1 before=\(NSStringFromRect(original)) expected=\(NSStringFromRect(original))")
+        try await postGesture(mode: exercise.mode, digits: exercise.digits, configuration: configuration,
+                              window: window, mapping: mapping, cancelWithRightCommand: true)
+        emit("SENT iteration=\(iteration) gesture=\(gestureSequence)")
+        // An unchanged-frame assertion must observe for a full interval: waitForFrame
+        // would succeed immediately, before an erroneous deferred commit arrived.
+        for _ in 0..<20 {
+            try await pause(milliseconds: 50)
+            if stopRequested { throw HarnessError.stopped }
+            if sessionPaused || IsSecureEventInputEnabled() { throw HarnessError.sessionInterrupted }
+            guard NSApp.isActive, window.isKeyWindow, window.isOnActiveSpace else { throw HarnessError.focusInterrupted }
+            guard window.screen == display, close(window.frame, original, tolerance: 2) else {
+                throw HarnessError.placement("Right Command failed to cancel: expected=\(NSStringFromRect(original)) actual=\(NSStringFromRect(window.frame))")
+            }
+        }
+        emit("STEP_PASS iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) step=right-command-cancel")
+        try await paceFocusStep()
+        let grid = PlacementCase(mode: exercise.mode, digits: [9],
+                                 cells: [exercise.mode == .half ? GridCell.half(9)! : GridCell.keypad(9)!],
+                                 divisions: exercise.mode == .half ? 2 : 3)
+        let expected = try expectedFrame(for: grid, on: display, padding: configuration.padding)
+        try await focusStep("after-cancellation", iteration: iteration, index: windowIndex, mode: exercise.mode,
+                            digits: [9], mapping: mapping, expected: expected, display: display, configuration: configuration)
+    }
+
     private func runFocusExercise(_ exercise: FocusExercise, iteration: Int, windowIndex: Int,
                                   display: NSScreen, configuration: AppConfiguration) async throws {
         let a = windowIndex, b = (a + 1) % windows.count
@@ -477,7 +535,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             abs(lhs.width - rhs.width) <= tolerance && abs(lhs.height - rhs.height) <= tolerance
     }
 
-    private func postGesture(mode: LayoutMode, digits: [Int], configuration: AppConfiguration, window: NSWindow, mapping: TestKeyboardMapping = .compact) async throws {
+    private func postGesture(mode: LayoutMode, digits: [Int], configuration: AppConfiguration, window: NSWindow, mapping: TestKeyboardMapping = .compact, cancelWithRightCommand: Bool = false) async throws {
         let modifiers = mode == .half ? configuration.halfModifiers : configuration.thirdsModifiers
         let chord = try modifiers.map(modifierDescriptor).sorted { $0.keyCode < $1.keyCode }
         var held: [ModifierDescriptor] = []
@@ -515,6 +573,15 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             try await beforeEvent()
             try postKey(code, down: false, flags: flags(for: held))
             pressedKey = nil
+        }
+        if cancelWithRightCommand {
+            let cancel = try modifierDescriptor(.rightCommand)
+            try await beforeEvent()
+            held.append(cancel)
+            try postModifier(cancel, down: true, flags: flags(for: held))
+            try await beforeEvent()
+            held.removeAll { $0.keyCode == cancel.keyCode }
+            try postModifier(cancel, down: false, flags: flags(for: held))
         }
         for modifier in chord.reversed() {
             try await beforeEvent()
@@ -766,7 +833,7 @@ Usage: ./scripts/run-placement-test.sh [options]
   --mode MODE       paced (default) or stress preset; explicit delays override either preset
                     --key-delay 0 --key-settling 0 --idle 0 is unpaced stress
                     Durations must be 0..3600000 milliseconds
-  --coverage SCOPE  all (default), grid (previous cases/seed order), or focus
+  --coverage SCOPE  all (default), grid (previous cases/seed order), focus, or cancel
   --continuous      Repeat until a mouse click on the visible test display (keys do not stop)
 """
 
