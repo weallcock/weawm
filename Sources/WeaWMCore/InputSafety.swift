@@ -84,6 +84,12 @@ public struct InputSafetyCoordinator: Sendable {
         return result
     }
 
+    /// Starting or recreating the native tap must update the coordinator as one
+    /// operation; a successful native start alone leaves a revoked tap unhealthy.
+    public mutating func startTap(using start: () -> Bool) -> InputResult {
+        tapRecovery(succeeded: start())
+    }
+
     public mutating func tapDisabled() -> InputResult { tapHealthy = false; return reset(preserveTapHealth: true) }
     public mutating func tapRecovery(succeeded: Bool) -> InputResult {
         tapHealthy = succeeded

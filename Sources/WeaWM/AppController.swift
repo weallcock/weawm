@@ -41,7 +41,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         keyboard.canReenable = { AccessibilityProvider.trusted }
         keyboard.resetHandler = { [weak self] reason in MainActor.assumeIsolated { self?.diagnostics?.record(nil, "tap-disabled reason=\(reason)"); self?.handleTapDisabled() } }
         keyboard.recoveryHandler = { [weak self] succeeded in MainActor.assumeIsolated { self?.handleTapRecovery(succeeded) } }
-        if AccessibilityProvider.trusted { if !keyboard.start() { hud.show("Keyboard monitoring is unavailable; input will pass through.") } } else { showOnboarding() }
+        if AccessibilityProvider.trusted { startKeyboardMonitoring() } else { showOnboarding() }
         let session = ProcessInfo.processInfo.environment["WEAWM_DIAGNOSTIC_SESSION"] ?? "manual"
         let readiness = "ready session=\(session) authorized=\(AccessibilityProvider.trusted) tap=\(keyboard.isHealthy)"
         diagnostics?.record(nil, readiness)
@@ -62,7 +62,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         diagnostics?.record(nil, "health secure=\(IsSecureEventInputEnabled()) authorized=\(AccessibilityProvider.trusted) tap=\(keyboard.isHealthy) active=\(input.machine.active != nil)")
         if IsSecureEventInputEnabled(), input.machine.active != nil { apply(input.secureInputBlocked()) }
         if AccessibilityProvider.trusted {
-            if !keyboard.isHealthy, !keyboard.start() { hud.show("Keyboard monitoring is unavailable; input will pass through.") }
+            if !keyboard.isHealthy { startKeyboardMonitoring() }
         } else {
             if keyboard.isHealthy || input.machine.active != nil { apply(input.tapDisabled()); hud.show("Accessibility permission is required; keyboard input is passing through.") }
             keyboard.stop()
@@ -185,6 +185,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             case .notice(.inputTapUnavailable): hud.show("Keyboard monitoring is unavailable; input will pass through.")
             }
         }
+    }
+    @discardableResult private func startKeyboardMonitoring() -> Bool {
+        apply(input.startTap(using: keyboard.start))
+        diagnostics?.record(nil, "tap-start succeeded=\(input.tapHealthy)")
+        return input.tapHealthy
     }
     private func handleTapDisabled() { apply(input.tapDisabled()) }
     private func handleTapRecovery(_ succeeded: Bool) { diagnostics?.record(nil, "tap-recovery succeeded=\(succeeded)"); apply(input.tapRecovery(succeeded: succeeded)) }
@@ -312,7 +317,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         add("Open Documentation", #selector(openDocs), to: menu); menu.addItem(.separator()); add("Quit WeaWM", #selector(quit), to: menu); statusItem.menu = menu
     }
     private func add(_ title: String, _ action: Selector, to menu: NSMenu) { let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item) }
-    @objc private func recheck() { if AccessibilityProvider.trusted { if keyboard.start() { hud.show("Accessibility permission is available.") } } else { showOnboarding(force: true) }; rebuildMenu() }
+    @objc private func recheck() { if AccessibilityProvider.trusted { if startKeyboardMonitoring() { hud.show("Accessibility permission is available.") } } else { showOnboarding(force: true) }; rebuildMenu() }
     @objc private func secureInputHelp() {
         let alert = NSAlert()
         alert.messageText = IsSecureEventInputEnabled() ? "macOS Secure Input is blocking selection" : "Secure Input is currently off"

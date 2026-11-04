@@ -12,6 +12,33 @@ final class InputSafetyTests: XCTestCase {
         input.handle(.flags(chord), authorized: authorized, tapIsHealthy: true, captureTarget: { _ in capture }, targetIsValid: { true })
     }
 
+    func testPermissionRegrantSynchronizesNativeTapStartAndFreshGesture() {
+        var input = coordinator()
+        _ = activate(&input)
+        _ = input.handle(.keyDown(.digit1), authorized: true, tapIsHealthy: true,
+                         captureTarget: { _ in true }, targetIsValid: { true })
+        _ = input.tapDisabled() // Permission polling stops the native tap.
+        XCTAssertFalse(input.tapHealthy)
+        var attempts = 0
+        let failed = input.startTap { attempts += 1; return false }
+        XCTAssertTrue(failed.effects.contains(.notice(.inputTapUnavailable)))
+        XCTAssertFalse(input.tapHealthy)
+        XCTAssertEqual(activate(&input).decision, .resetAndPassThrough)
+        let recovered = input.startTap { attempts += 1; return true }
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(recovered, .init())
+        XCTAssertTrue(input.tapHealthy)
+        XCTAssertNil(input.machine.active)
+        XCTAssertFalse(input.targetReady)
+        XCTAssertEqual(activate(&input).effects, [.showOverlay(.half)])
+        _ = input.handle(.keyDown(.digit9), authorized: true, tapIsHealthy: true,
+                         captureTarget: { _ in true }, targetIsValid: { true })
+        let committed = input.handle(.flags([]), authorized: true, tapIsHealthy: true,
+                                     captureTarget: { _ in true }, targetIsValid: { true })
+        XCTAssertTrue(committed.effects.contains(.commit(.half, [.cell(9)])))
+        XCTAssertFalse(committed.effects.contains(.commit(.half, [.cell(1)])))
+    }
+
     func testSecureInputBlocksActivationWithoutCapturingTarget() {
         var input = coordinator()
         let result = input.handle(.flags(chord), authorized: true, tapIsHealthy: true, secureInputEnabled: true,
