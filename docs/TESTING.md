@@ -43,7 +43,7 @@ Screen-change notifications are recorded as `SCREEN_CHANGE` entries, including t
 
 The screen containing the pointer is selected by default. Pass `--display N` to select the `NSScreen.screens` index printed at startup. The application aborts before injecting input if any of its windows lands on a different display. The runner uses Launch Services so macOS attributes Accessibility access to **WeaWM Placement Test**, not the invoking terminal. On first use, grant that application when prompted and rerun the same command. Keep the reported seed to reproduce any failure.
 
-The test covers every valid filled thirds rectangle, supported half-mode corner/half placements, order-independent selection, and occasional duplicate selections. It deliberately does not open or close windows belonging to other applications. Focus / Restore, Secure Event Input, TCC revocation, application-specific constraints, and Space assignment remain manual tests.
+The test covers every valid filled thirds rectangle, supported half-mode corner/half placements, order-independent selection, and occasional duplicate selections. It deliberately does not open or close windows belonging to other applications. Secure Event Input, TCC revocation, application-specific constraints, and Space assignment remain manual tests. Focus / Restore is now part of the default generated exercise cycle.
 
 Use `./scripts/logs.sh` for unified application logs. WeaWM does not log window titles, document content, or keys typed outside its gesture.
 
@@ -220,3 +220,40 @@ contains the sleeping main-thread stack, then relaunch without the flag.
 Sampling adds overhead and startup latency; it may miss a short pause or alter
 timing. A stack can localize what WeaWM is doing but does not by itself establish
 whether endpoint security software, another process, or scheduling caused a wait.
+
+## Focus / Restore exercise coverage
+
+`--coverage all` (default) mixes the original44 grid cases with20 Focus exercises.
+`--coverage grid` preserves the old grid-only seeded sequence for regression
+comparisons. `--coverage focus` runs shuffled Focus exercises only. With at least
+two test windows, one20-exercise cycle includes each combination of half/thirds
+mode, compact/keypad mapping and these scenarios:
+
+- Expand with configured Focus key0, then restore the exact original frame.
+- Expand A, focus/place B, return/restore A; verify B is unchanged by A's restore.
+- Expand A and B to identical full usable frames; restore each independently.
+- Manually move/resize an expanded test window, then restore its saved frame.
+- Place an expanded window; verify that placement clears only its Focus state,
+  and the next expand/restore returns to the new placement rather than the old one.
+
+For a single window, only the12 applicable scenarios are generated. `--iterations`
+counts complete exercises, not individual key gestures: a Focus exercise has
+multiple `STEP_PASS` entries and one final `PASS`. Each step has its own gesture
+sequence, paced key events and settling/idle intervals. The harness selects
+windows deterministically with AppKit rather than testing macOS Command-backtick
+cycling. Focus/session interruptions are logged and restart the scenario after
+return; each attempt first clears Focus history through a real, non-no-op grid
+placement and sets only its own test-window fixtures. Expected expansion uses the
+padded usable display area; expected restore is the actual pre-expansion frame.
+
+Example complete Focus-only cycle (existing timing controls still apply):
+
+```bash
+./scripts/run-diagnostic-placement-test.sh /absolute/path/to/WeaWM.app \
+  --coverage focus --iterations 20 --windows 20 --display 2 --seed 54321
+```
+
+New app traces use `identity=` for app-local native Accessibility identity.
+Harness `targetWindowNumber=` is its own Core Graphics window number; these are
+different namespaces, so compare PID, per-window exercise outcomes, and stable
+identity across that window's gestures rather than equating their numeric values.

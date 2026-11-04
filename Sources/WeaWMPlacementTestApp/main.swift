@@ -33,6 +33,7 @@ private struct Options {
     var continuous = false
     var pacing: PlacementTestPacing = .paced
     var appTracing = "unknown"
+    var coverage = "all"
     var keyDelay: UInt64?
     var keySettling: UInt64?
     var idleRange: ClosedRange<UInt64>?
@@ -69,6 +70,10 @@ private struct Options {
                 index += 1
                 guard index < arguments.count, let mode = PlacementTestPacing(rawValue: arguments[index]) else { throw HarnessError.usage("--mode requires paced or stress.") }
                 result.pacing = mode
+            case "--coverage":
+                index += 1
+                guard index < arguments.count, ["all", "grid", "focus"].contains(arguments[index]) else { throw HarnessError.usage("--coverage requires all, grid, or focus.") }
+                result.coverage = arguments[index]
             case "--app-tracing":
                 index += 1
                 guard index < arguments.count, ["on", "off", "unknown"].contains(arguments[index]) else { throw HarnessError.usage("Invalid app tracing metadata.") }
@@ -110,7 +115,17 @@ private struct PlacementCase {
     let digits: [Int]
     let cells: Set<GridCell>
     let divisions: Int
-    var name: String { "\(mode.rawValue):\(digits.map(String.init).joined(separator: ","))" }
+    var focus: FocusExercise? = nil
+    var name: String { focus?.name ?? "\(mode.rawValue):\(digits.map(String.init).joined(separator: ","))" }
+    static func cases(coverage: String, windowCount: Int) -> [Self] {
+        var result = coverage == "focus" ? [] : all
+        if coverage != "grid" {
+            result += FocusExercise.all(windowCount: windowCount).map {
+                Self(mode: $0.mode, digits: [0], cells: [], divisions: $0.mode == .half ? 2 : 3, focus: $0)
+            }
+        }
+        return result
+    }
 
     static let all: [Self] = {
         var result: [Self] = []
@@ -193,7 +208,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         stopDisplay = display
         let displayIndex = screens.firstIndex(of: display) ?? 0
         let runLength = options.continuous ? "continuous" : String(options.iterations)
-        emit("START seed=\(options.seed) iterations=\(runLength) mode=\(options.pacingLabel) app_tracing=\(options.appTracing) key_ms=\(options.timing.keyIntervalMilliseconds) settle_ms=\(options.timing.settlingMilliseconds) idle_ms=\(options.timing.idleRange.lowerBound)-\(options.timing.idleRange.upperBound) windows=\(options.windowCount) display=\(displayIndex) visibleFrame=\(NSStringFromRect(display.visibleFrame))")
+        emit("START seed=\(options.seed) iterations=\(runLength) coverage=\(options.coverage) mode=\(options.pacingLabel) app_tracing=\(options.appTracing) key_ms=\(options.timing.keyIntervalMilliseconds) settle_ms=\(options.timing.settlingMilliseconds) idle_ms=\(options.timing.idleRange.lowerBound)-\(options.timing.idleRange.upperBound) windows=\(options.windowCount) display=\(displayIndex) visibleFrame=\(NSStringFromRect(display.visibleFrame))")
 
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -204,14 +219,14 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         guard windows.allSatisfy({ $0.screen == display }) else { throw HarnessError.placement("macOS placed a test window on a different display; aborting before input injection.") }
 
         let configuration = try loadConfiguration()
-        var placements = PlacementCase.all
+        var placements = PlacementCase.cases(coverage: options.coverage, windowCount: windows.count)
         random.shuffle(&placements)
         installStopMonitor()
         var iteration = 1
         while options.continuous || iteration <= options.iterations {
             if stopRequested { break }
             if placements.isEmpty {
-                placements = PlacementCase.all
+                placements = PlacementCase.cases(coverage: options.coverage, windowCount: windows.count)
                 random.shuffle(&placements)
             }
             let windowIndex = random.index(upperBound: windows.count)
@@ -221,26 +236,34 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             while !completed {
                 try await waitForActiveSession(display: display)
                 if stopRequested { break }
-                try await waitForHarnessFocus(display: display)
-                if stopRequested { break }
-                guard window.isOnActiveSpace else { continue }
-                window.makeKeyAndOrderFront(nil)
-                try await pause(milliseconds: 120)
-                if !NSApp.isActive || !window.isOnActiveSpace { continue }
-                if stopRequested { break }
-                guard window.screen == display else { throw HarnessError.placement("Display mismatch before iteration=\(iteration) window=\(windowIndex) frame=\(NSStringFromRect(window.frame))") }
-                guard NSApp.keyWindow === window else { throw HarnessError.placement("Focus loss before iteration=\(iteration) window=\(windowIndex); display still correct") }
-                let before = window.frame
-
-                var digits = placement.digits
-                random.shuffle(&digits)
-                if random.index(upperBound: 4) == 0 { digits.append(digits[random.index(upperBound: digits.count)]) }
-                let expected = try expectedFrame(for: placement, on: display, padding: configuration.padding)
-                gestureSequence &+= 1
-                let chordCount = placement.mode == .half ? configuration.halfModifiers.count : configuration.thirdsModifiers.count
-                emit("SEND iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) targetPid=\(ProcessInfo.processInfo.processIdentifier) targetToken=\(window.windowNumber) case=\(placement.name) modifiers=\(chordCount * 2) downs=\(digits.count) ups=\(digits.count) before=\(NSStringFromRect(before)) expected=\(NSStringFromRect(expected)) secure=\(IsSecureEventInputEnabled())")
-                let postStart = ProcessInfo.processInfo.systemUptime
+                let attemptStartFrame = window.frame
                 do {
+                    if let exercise = placement.focus {
+                        try await runFocusExercise(exercise, iteration: iteration, windowIndex: windowIndex, display: display, configuration: configuration)
+                        completedCount += 1
+                        completed = true
+                        emit("PASS iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) case=\(exercise.name)")
+                        continue
+                    }
+                    try await waitForHarnessFocus(display: display)
+                    if stopRequested { break }
+                    guard window.isOnActiveSpace else { continue }
+                    window.makeKeyAndOrderFront(nil)
+                    try await pause(milliseconds: 120)
+                    if !NSApp.isActive || !window.isOnActiveSpace { continue }
+                    if stopRequested { break }
+                    guard window.screen == display else { throw HarnessError.placement("Display mismatch before iteration=\(iteration) window=\(windowIndex) frame=\(NSStringFromRect(window.frame))") }
+                    guard NSApp.keyWindow === window else { throw HarnessError.placement("Focus loss before iteration=\(iteration) window=\(windowIndex); display still correct") }
+                    let before = window.frame
+
+                    var digits = placement.digits
+                    random.shuffle(&digits)
+                    if random.index(upperBound: 4) == 0 { digits.append(digits[random.index(upperBound: digits.count)]) }
+                    let expected = try expectedFrame(for: placement, on: display, padding: configuration.padding)
+                    gestureSequence &+= 1
+                    let chordCount = placement.mode == .half ? configuration.halfModifiers.count : configuration.thirdsModifiers.count
+                    emit("SEND iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) targetPid=\(ProcessInfo.processInfo.processIdentifier) targetWindowNumber=\(window.windowNumber) case=\(placement.name) modifiers=\(chordCount * 2) downs=\(digits.count) ups=\(digits.count) before=\(NSStringFromRect(before)) expected=\(NSStringFromRect(expected)) secure=\(IsSecureEventInputEnabled())")
+                    let postStart = ProcessInfo.processInfo.systemUptime
                     try await postGesture(mode: placement.mode, digits: digits, configuration: configuration, window: window)
                     emit("SENT iteration=\(iteration) gesture=\(gestureSequence) elapsed=\(ProcessInfo.processInfo.systemUptime - postStart)")
                     let actual = try await waitForFrame(expected, window: window)
@@ -262,7 +285,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
                     try cancelGesture(configuration: configuration)
                     try await pause(milliseconds: 150)
                 } catch {
-                    throw HarnessError.placement("iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) case=\(placement.name) before=\(NSStringFromRect(before)); \(error)")
+                    throw HarnessError.placement("iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) case=\(placement.name) before=\(NSStringFromRect(attemptStartFrame)); \(error)")
                 }
             }
             if stopRequested { break }
@@ -277,6 +300,121 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         let completed = iteration - 1
         if stopRequested { throw HarnessError.stopped }
         emit("PASS seed=\(options.seed) completed=\(completed)")
+    }
+
+    private func focusWindow(_ index: Int, display: NSScreen) async throws {
+        try await waitForActiveSession(display: display)
+        try await waitForHarnessFocus(display: display)
+        let window = windows[index]
+        guard window.isOnActiveSpace else { throw HarnessError.focusInterrupted }
+        window.makeKeyAndOrderFront(nil)
+        try await pause(milliseconds: 120)
+        if stopRequested { throw HarnessError.stopped }
+        guard NSApp.isActive, window.isKeyWindow, window.isOnActiveSpace else { throw HarnessError.focusInterrupted }
+        guard window.screen == display else { throw HarnessError.placement("Focus exercise window \(index) left the selected display.") }
+    }
+
+    private func paceFocusStep() async throws {
+        guard options.timing.hasPacing else { return }
+        let idle = options.timing.idleMilliseconds(randomValue: pacingRandom.next())
+        emit("PACE_STEP settle_ms=\(options.timing.settlingMilliseconds) idle_ms=\(idle)")
+        try await pauseBetweenGestures(milliseconds: options.timing.settlingMilliseconds)
+        try await pauseBetweenGestures(milliseconds: idle)
+    }
+
+    private func focusStep(_ name: String, iteration: Int, index: Int, mode: LayoutMode, digits: [Int],
+                           mapping: TestKeyboardMapping, expected: NSRect, display: NSScreen,
+                           configuration: AppConfiguration) async throws {
+        try await focusWindow(index, display: display)
+        let window = windows[index], before = window.frame
+        gestureSequence &+= 1
+        let chordCount = mode == .half ? configuration.halfModifiers.count : configuration.thirdsModifiers.count
+        emit("SEND iteration=\(iteration) gesture=\(gestureSequence) window=\(index) targetPid=\(ProcessInfo.processInfo.processIdentifier) targetWindowNumber=\(window.windowNumber) step=\(name) mapping=\(mapping.rawValue) modifiers=\(chordCount * 2) downs=\(digits.count) ups=\(digits.count) before=\(NSStringFromRect(before)) expected=\(NSStringFromRect(expected)) secure=\(IsSecureEventInputEnabled())")
+        let started = ProcessInfo.processInfo.systemUptime
+        try await postGesture(mode: mode, digits: digits, configuration: configuration, window: window, mapping: mapping)
+        emit("SENT iteration=\(iteration) gesture=\(gestureSequence) elapsed=\(ProcessInfo.processInfo.systemUptime - started)")
+        let actual = try await waitForFrame(expected, window: window)
+        emit("STEP_PASS iteration=\(iteration) gesture=\(gestureSequence) window=\(index) step=\(name) actual=\(NSStringFromRect(actual))")
+    }
+
+    private func focusFixture(iteration: Int, index: Int, mapping: TestKeyboardMapping, display: NSScreen,
+                              configuration: AppConfiguration) async throws -> NSRect {
+        // Clear any prior Focus state through a real placement. Choose a different
+        // frame so a missed reset cannot pass merely because geometry already matches.
+        var reset = PlacementCase(mode: .thirds, digits: [7], cells: [GridCell.keypad(7)!], divisions: 3)
+        var expected = try expectedFrame(for: reset, on: display, padding: configuration.padding)
+        if close(windows[index].frame, expected, tolerance: 2) {
+            reset = PlacementCase(mode: .thirds, digits: [9], cells: [GridCell.keypad(9)!], divisions: 3)
+            expected = try expectedFrame(for: reset, on: display, padding: configuration.padding)
+        }
+        try await focusStep("reset", iteration: iteration, index: index, mode: .thirds, digits: reset.digits,
+                            mapping: mapping, expected: expected, display: display, configuration: configuration)
+        try await paceFocusStep()
+        let area = display.visibleFrame
+        let width = min(area.width * 0.4, 600) + CGFloat(index % 3) * 7
+        let height = min(area.height * 0.4, 400) + CGFloat(index % 3) * 5
+        let original = NSRect(x: area.minX + 30 + CGFloat(index % 3) * 35,
+                              y: area.minY + 30 + CGFloat(index % 3) * 25, width: width, height: height)
+        windows[index].setFrame(original, display: true) // Only this harness's own window.
+        let actual = try await waitForFrame(original, window: windows[index])
+        emit("FIXTURE iteration=\(iteration) window=\(index) actual=\(NSStringFromRect(actual))")
+        return actual
+    }
+
+    private func runFocusExercise(_ exercise: FocusExercise, iteration: Int, windowIndex: Int,
+                                  display: NSScreen, configuration: AppConfiguration) async throws {
+        let a = windowIndex, b = (a + 1) % windows.count
+        let originalA = try await focusFixture(iteration: iteration, index: a, mapping: exercise.mapping, display: display, configuration: configuration)
+        var originalB: NSRect?
+        if exercise.scenario.requiresSecondWindow {
+            originalB = try await focusFixture(iteration: iteration, index: b, mapping: exercise.mapping, display: display, configuration: configuration)
+        }
+        let full = display.visibleFrame.insetBy(dx: configuration.padding, dy: configuration.padding)
+        @MainActor func verify(_ index: Int, _ frame: NSRect, _ description: String) throws {
+            guard close(windows[index].frame, frame, tolerance: 2) else {
+                throw HarnessError.placement("\(exercise.name): \(description) window=\(index) expected=\(NSStringFromRect(frame)) actual=\(NSStringFromRect(windows[index].frame))")
+            }
+        }
+        try await focusStep("expand-A", iteration: iteration, index: a, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: full, display: display, configuration: configuration)
+        try await paceFocusStep()
+        switch exercise.scenario {
+        case .roundTrip:
+            try await focusStep("restore-A", iteration: iteration, index: a, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: originalA, display: display, configuration: configuration)
+        case .interleaved:
+            let grid = PlacementCase(mode: exercise.mode, digits: [9], cells: [exercise.mode == .half ? GridCell.half(9)! : GridCell.keypad(9)!], divisions: exercise.mode == .half ? 2 : 3)
+            let placedB = try expectedFrame(for: grid, on: display, padding: configuration.padding)
+            try await focusStep("place-B", iteration: iteration, index: b, mode: exercise.mode, digits: [9], mapping: exercise.mapping, expected: placedB, display: display, configuration: configuration)
+            try verify(a, full, "A must remain expanded after placing B")
+            try await paceFocusStep()
+            try await focusStep("restore-A", iteration: iteration, index: a, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: originalA, display: display, configuration: configuration)
+            try verify(b, placedB, "B must remain placed after restoring A")
+        case .coincident:
+            try await focusStep("expand-B", iteration: iteration, index: b, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: full, display: display, configuration: configuration)
+            try verify(a, full, "A and B must now have identical expanded frames")
+            try await paceFocusStep()
+            try await focusStep("restore-A", iteration: iteration, index: a, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: originalA, display: display, configuration: configuration)
+            try verify(b, full, "Restoring A must not restore B")
+            try await paceFocusStep()
+            try await focusStep("restore-B", iteration: iteration, index: b, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: originalB!, display: display, configuration: configuration)
+            try verify(a, originalA, "Restoring B must not change A")
+        case .manualResize:
+            var changed = originalA.offsetBy(dx: 17, dy: 13)
+            changed.size.width += 23
+            changed.size.height += 19
+            windows[a].setFrame(changed, display: true)
+            _ = try await waitForFrame(changed, window: windows[a])
+            emit("FIXTURE iteration=\(iteration) window=\(a) manually-adjusted-expanded-window")
+            try await paceFocusStep()
+            try await focusStep("restore-after-manual-change", iteration: iteration, index: a, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: originalA, display: display, configuration: configuration)
+        case .placementClearsFocus:
+            let grid = PlacementCase(mode: exercise.mode, digits: [1], cells: [exercise.mode == .half ? GridCell.half(1)! : GridCell.keypad(1)!], divisions: exercise.mode == .half ? 2 : 3)
+            let quarter = try expectedFrame(for: grid, on: display, padding: configuration.padding)
+            try await focusStep("place-A", iteration: iteration, index: a, mode: exercise.mode, digits: [1], mapping: exercise.mapping, expected: quarter, display: display, configuration: configuration)
+            try await paceFocusStep()
+            try await focusStep("expand-A-again", iteration: iteration, index: a, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: full, display: display, configuration: configuration)
+            try await paceFocusStep()
+            try await focusStep("restore-to-placement", iteration: iteration, index: a, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: quarter, display: display, configuration: configuration)
+        }
     }
 
     private func createWindows(count: Int, on screen: NSScreen) {
@@ -339,7 +477,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             abs(lhs.width - rhs.width) <= tolerance && abs(lhs.height - rhs.height) <= tolerance
     }
 
-    private func postGesture(mode: LayoutMode, digits: [Int], configuration: AppConfiguration, window: NSWindow) async throws {
+    private func postGesture(mode: LayoutMode, digits: [Int], configuration: AppConfiguration, window: NSWindow, mapping: TestKeyboardMapping = .compact) async throws {
         let modifiers = mode == .half ? configuration.halfModifiers : configuration.thirdsModifiers
         let chord = try modifiers.map(modifierDescriptor).sorted { $0.keyCode < $1.keyCode }
         var held: [ModifierDescriptor] = []
@@ -368,7 +506,8 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             try postModifier(modifier, down: true, flags: flags(for: held))
         }
         for digit in digits {
-            guard let key = configuration.compact.cells[digit] else { throw HarnessError.event("No compact mapping for cell \(digit).") }
+            let keys = mapping == .compact ? configuration.compact : configuration.keypad
+            guard let key = digit == 0 ? keys.focusSize : keys.cells[digit] else { throw HarnessError.event("No \(mapping.rawValue) mapping for cell \(digit).") }
             let code = try keyCode(for: key)
             try await beforeEvent()
             pressedKey = code
@@ -627,6 +766,7 @@ Usage: ./scripts/run-placement-test.sh [options]
   --mode MODE       paced (default) or stress preset; explicit delays override either preset
                     --key-delay 0 --key-settling 0 --idle 0 is unpaced stress
                     Durations must be 0..3600000 milliseconds
+  --coverage SCOPE  all (default), grid (previous cases/seed order), or focus
   --continuous      Repeat until a mouse click on the visible test display (keys do not stop)
 """
 
