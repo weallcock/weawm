@@ -9,15 +9,28 @@ final class KeyboardTap {
     var resetHandler: ((DisableReason) -> Void)?
     var recoveryHandler: ((Bool) -> Void)?
     var canReenable: (() -> Bool)?
+    var traceHandler: (@Sendable (String) -> Void)?
     private let logger = Logger(subsystem: "com.allcock.WeaWM", category: "keyboard")
     private var tap: CFMachPort?; private var source: CFRunLoopSource?
     var isHealthy: Bool { guard let tap else { return false }; return CGEvent.tapIsEnabled(tap: tap) }
     func start() -> Bool {
+        traceHandler?("tap-native-start already_healthy=\(isHealthy)")
         if isHealthy { return true }
         stop()
         let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
         tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: CGEventMask(mask), callback: { _, type, event, context in
             guard let context else { return Unmanaged.passUnretained(event) }; let owner = Unmanaged<KeyboardTap>.fromOpaque(context).takeUnretainedValue()
+            let trace = owner.traceHandler
+            if type == .flagsChanged, let token = HarnessCompletion.decode(event.getIntegerValueField(.eventSourceUserData)) {
+                trace?("sync-marker-received token=\(token) tap=\(owner.isHealthy)")
+            }
+            if KeyboardTap.consumeCompletionMarker(type: type, tag: event.getIntegerValueField(.eventSourceUserData), acknowledge: { token in
+                trace?("sync-ack-post-begin token=\(token)")
+                DistributedNotificationCenter.default().postNotificationName(
+                    Notification.Name(HarnessCompletion.notification), object: String(token),
+                    userInfo: nil, deliverImmediately: true)
+                trace?("sync-ack-post-end token=\(token)")
+            }) { return nil }
             let started = ProcessInfo.processInfo.systemUptime
             let diagnosticID = DiagnosticEventTag.decode(event.getIntegerValueField(.eventSourceUserData))
             defer { owner.callbackTimingHandler?(diagnosticID, ProcessInfo.processInfo.systemUptime - started) }
@@ -31,13 +44,23 @@ final class KeyboardTap {
             let decision = owner.handler?(translated, diagnosticID) ?? .passThrough
             return decision == .consume ? nil : Unmanaged.passUnretained(event)
         }, userInfo: Unmanaged.passUnretained(self).toOpaque())
-        guard let tap else { return false }; source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0); CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes); CGEvent.tapEnable(tap: tap, enable: true)
+        guard let tap else { traceHandler?("tap-native-start failed=create"); return false }; source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0); CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes); CGEvent.tapEnable(tap: tap, enable: true)
         guard CGEvent.tapIsEnabled(tap: tap) else { stop(); return false }
         return true
     }
-    func stop() { if let tap { CGEvent.tapEnable(tap: tap, enable: false) }; if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }; if let tap { CFMachPortInvalidate(tap) }; tap = nil; source = nil }
+    func stop() { traceHandler?("tap-native-stop was_healthy=\(isHealthy)"); if let tap { CGEvent.tapEnable(tap: tap, enable: false) }; if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }; if let tap { CFMachPortInvalidate(tap) }; tap = nil; source = nil }
     deinit { stop() }
+    static func consumeCompletionMarker(type: CGEventType, tag: Int64,
+                                        acknowledge: @escaping @Sendable (UInt32) -> Void) -> Bool {
+        guard type == .flagsChanged, let token = HarnessCompletion.decode(tag) else { return false }
+        // handle() queues AX/UI effects on this same serial main queue.
+        // Acknowledge only after earlier batches have returned, even if their
+        // intermediate frame already matched the harness target.
+        DispatchQueue.main.async { acknowledge(token) }
+        return true
+    }
     private func recover(from reason: DisableReason) {
+        traceHandler?("tap-native-recovery reason=\(reason) tap=\(isHealthy)")
         resetHandler?(reason)
         guard canReenable?() == true, let tap else { recoveryHandler?(false); return }
         CGEvent.tapEnable(tap: tap, enable: true)

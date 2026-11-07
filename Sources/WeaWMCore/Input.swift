@@ -78,6 +78,10 @@ public struct GestureMachine: Sendable {
     public private(set) var active: Active?
     private var heldKeys: Set<PhysicalKey> = []
     private var heldUnmappedKeys: Set<Int> = []
+    /// Count-only diagnostics: never exposes keys typed outside the harness.
+    public var trackingSummary: String {
+        "bypassed=\(bypassed) modifiers=\(held.count) mapped_keys=\(heldKeys.count) unmapped_keys=\(heldUnmappedKeys.count) active=\(active != nil) half_chord=\(halfChord.isSubset(of: held)) thirds_chord=\(thirdsChord.isSubset(of: held))"
+    }
     public var halfChord: Set<PhysicalModifier>; public var thirdsChord: Set<PhysicalModifier>; public var cancel: PhysicalKey
     public var keypad: KeyMapping; public var compact: KeyMapping
     public init(halfChord: Set<PhysicalModifier>, thirdsChord: Set<PhysicalModifier>, cancel: PhysicalKey, keypad: KeyMapping, compact: KeyMapping) {

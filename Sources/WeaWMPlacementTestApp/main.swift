@@ -24,6 +24,11 @@ private struct SplitMix64 {
     }
 }
 
+@MainActor
+private final class CompletionReceipt {
+    var received = false
+}
+
 private struct Options {
     var seed = UInt64(Date().timeIntervalSince1970 * 1_000)
     var iterations = 25
@@ -219,6 +224,8 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             display = screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? screens[0]
         }
         stopDisplay = display
+        // Fail clearly against older app builds before posting any gestures.
+        try await waitForCompletion(window: nil)
         let displayIndex = screens.firstIndex(of: display) ?? 0
         let runLength = options.continuous ? "continuous" : String(options.iterations)
         emit("START seed=\(options.seed) iterations=\(runLength) coverage=\(options.coverage) mode=\(options.pacingLabel) app_tracing=\(options.appTracing) key_ms=\(options.timing.keyIntervalMilliseconds) settle_ms=\(options.timing.settlingMilliseconds) idle_ms=\(options.timing.idleRange.lowerBound)-\(options.timing.idleRange.upperBound) windows=\(options.windowCount) display=\(displayIndex) visibleFrame=\(NSStringFromRect(display.visibleFrame))")
@@ -590,6 +597,44 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             held.removeAll { $0.keyCode == modifier.keyCode }
             try postModifier(modifier, down: false, flags: flags(for: held))
         }
+        try await waitForCompletion(window: window)
+    }
+
+    private func waitForCompletion(window: NSWindow?) async throws {
+        let token = UInt32.random(in: 1...UInt32.max)
+        let receipt = CompletionReceipt()
+        let center = DistributedNotificationCenter.default()
+        let observer = center.addObserver(forName: Notification.Name(HarnessCompletion.notification),
+                                          object: String(token), queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                receipt.received = true
+                self?.emit("SYNC_ACK_RECEIVED token=\(token)")
+            }
+        }
+        defer { center.removeObserver(observer) }
+        guard let marker = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) else {
+            throw HarnessError.event("Could not create completion marker.")
+        }
+        marker.type = .flagsChanged
+        marker.flags = []
+        marker.setIntegerValueField(.eventSourceUserData, value: HarnessCompletion.encode(token))
+        let started = ProcessInfo.processInfo.systemUptime
+        emit("SYNC_SEND gesture=\(gestureSequence) token=\(token) timeout_ms=5000")
+        marker.post(tap: .cghidEventTap)
+        let deadline = ProcessInfo.processInfo.systemUptime + 5
+        while !receipt.received {
+            if stopRequested { throw HarnessError.stopped }
+            if sessionPaused || IsSecureEventInputEnabled() { throw HarnessError.sessionInterrupted }
+            if let window {
+                guard NSApp.isActive, window.isKeyWindow, window.isOnActiveSpace else { throw HarnessError.focusInterrupted }
+            }
+            guard ProcessInfo.processInfo.systemUptime < deadline else {
+                emit("SYNC_TIMEOUT gesture=\(gestureSequence) token=\(token) elapsed=\(ProcessInfo.processInfo.systemUptime - started)")
+                throw HarnessError.event("WeaWM completion acknowledgement timed out (gesture=\(gestureSequence), token=\(token)). Check marker receipt, acknowledgement posting, and tap health in the app trace; the gesture was not retried.")
+            }
+            try await pause(milliseconds: 5)
+        }
+        emit("SYNC gesture=\(gestureSequence) completed token=\(token) elapsed=\(ProcessInfo.processInfo.systemUptime - started)")
     }
 
     private func flags(for modifiers: [ModifierDescriptor]) -> CGEventFlags {

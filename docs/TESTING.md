@@ -121,6 +121,15 @@ Timing overrides appear in the START report (`mode=custom`, key_ms, settle_ms,
 idle_ms). The normal 120 ms focus wait and frame verification remain in effect
 for all settings; zero disables the three additional pacing delays.
 
+The harness also waits for an explicit completion acknowledgement after each
+gesture, including cancellation. A tagged neutral event follows the keyboard
+events; WeaWM consumes it and acknowledges it after earlier deferred AX and
+overlay work has finished. `SYNC gesture=N completed` records the barrier. This
+prevents fixture setup from racing with an intermediate matching reset frame,
+without adding key, settling, or idle delays. Both app and harness must be built
+from matching sources. A startup handshake rejects older app builds; a missing
+acknowledgement fails after five seconds rather than accepting geometry alone.
+
 ## Focus / Restore exercise coverage
 
 `--coverage all` (default) mixes 45 grid cases, 20 Focus exercises, and 8 cancellation exercises

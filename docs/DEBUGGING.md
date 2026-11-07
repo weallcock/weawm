@@ -139,6 +139,54 @@ the operation responsible. The harness still fails missed placements normally.
 
 ### Trace controls and interpretation
 
+For the post-cancellation rearming investigation, run:
+
+```bash
+bash scripts/run-rearming-reproduction.sh "$HOME/Applications/WeaWM.app"
+```
+
+This runs one full 73-exercise cycle with seed 54321 (including the observed
+second-exercise failure), then 80 cancellation exercises, with the overlay on,
+20 windows, display 2, and all three pacing values zero. Each phase starts a
+fresh traced app and saves separate timestamped `rearming-*` logs and samples.
+The second phase runs even if the first fails; the combined exit status preserves
+either failure. It is finite. No rearming reset, timeout extension or replay is
+performed to turn a failure into a pass.
+
+`input-tracking` records before/after state counts, bypass state and whether each
+configured chord is satisfied. Tagged harness events and untagged events while
+bypassed are recorded. Completion and tap lifecycle records correlate timing
+and health; input-state snapshots are recorded around gesture handling, avoiding
+coordinator reads from native lifecycle callbacks. Key identities and typed text
+are not included. These records help
+distinguish a bypass held by unreleased mapped/unmapped keys from incomplete
+modifier/chord recognition. Counts do not establish which physical key was held.
+
+For a finite zero-delay comparison (2,000 exercises per overlay setting):
+
+```bash
+bash scripts/run-zero-overlay-comparison.sh "$HOME/Applications/WeaWM.app"
+```
+
+It runs overlay on, then off, with seed 54321, full coverage, 20 windows and
+display 2. Both runs use tracing/sampling, separate timestamped bounded reports,
+and the unchanged five-second completion timeout. Failures remain failures; the
+second comparison runs even if the first fails. An optional second argument
+changes the exercise count. Keep the harness focused; there are no gesture retries
+on completion failure. The final app remains traced with overlay off.
+
+The diagnostic runner's `--overlay on|off` overrides only that process via
+`WEAWM_TEST_OVERLAY`; it does not edit configuration. Readiness records the
+effective overlay state. Omit the option to use the configured setting.
+
+Completion records correlate by random `token`: harness `SYNC_SEND`, app
+`sync-marker-received`, app `sync-ack-post-begin/end`, harness
+`SYNC_ACK_RECEIVED` and `SYNC`. `SYNC_TIMEOUT` preserves the token and elapsed
+time. A missing marker receipt differs from an acknowledgement posted but not
+received. `tap-observed-change` records where a health change was noticed;
+`tap-native-*` and `tap-restart-request` distinguish native recovery and polling
+restarts. Observation time is not necessarily the time macOS disabled the tap.
+
 `--tracing on` and `--sampling on` are the diagnostic runner defaults. Use
 `--sampling off` for stage records without stack samples. `--tracing off` disables
 both detailed tracing and sampling; the readiness handshake remains. The ordinary

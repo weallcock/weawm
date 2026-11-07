@@ -20,6 +20,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let diagnostics = GestureDiagnostics()
     private var diagnosticGesture: UInt32?
     private var lastSecureInputNotice = -Double.infinity
+    private var lastObservedTapHealth: Bool?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -33,6 +34,14 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
         }
         buildMenu()
+        keyboard.traceHandler = { [weak self] message in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // Native lifecycle callbacks can run inside a mutating input
+                // coordinator operation. Reading input here overlaps that access.
+                self.diagnostics?.record(nil, message)
+            }
+        }
         keyboard.handler = { [weak self] event, diagnosticID in MainActor.assumeIsolated { self?.handle(event, diagnosticID: diagnosticID) ?? .passThrough } }
         keyboard.callbackTimingHandler = { [weak self] diagnosticID, elapsed in
             guard let diagnosticID else { return }
@@ -43,7 +52,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         keyboard.recoveryHandler = { [weak self] succeeded in MainActor.assumeIsolated { self?.handleTapRecovery(succeeded) } }
         if AccessibilityProvider.trusted { startKeyboardMonitoring() } else { showOnboarding() }
         let session = ProcessInfo.processInfo.environment["WEAWM_DIAGNOSTIC_SESSION"] ?? "manual"
-        let readiness = "ready session=\(session) authorized=\(AccessibilityProvider.trusted) tap=\(keyboard.isHealthy)"
+        let readiness = "ready session=\(session) authorized=\(AccessibilityProvider.trusted) tap=\(keyboard.isHealthy) overlay=\(overlayEnabled)"
         diagnostics?.record(nil, readiness)
         // One startup handshake permits comparisons with all detailed tracing off.
         if let path = ProcessInfo.processInfo.environment["WEAWM_DIAGNOSTIC_READY_FILE"], !path.isEmpty {
@@ -56,13 +65,24 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func apply(_ config: AppConfiguration) {
         if input != nil { apply(input.shutdown()) }
         overlayEnabled = config.overlayEnabled; hud.enabled = config.hudEnabled
+        // Diagnostic comparisons change only this process, never the user's file.
+        let environment = ProcessInfo.processInfo.environment
+        if environment["WEAWM_DIAGNOSTIC_SESSION"]?.isEmpty == false {
+            if environment["WEAWM_TEST_OVERLAY"] == "on" { overlayEnabled = true }
+            if environment["WEAWM_TEST_OVERLAY"] == "off" { overlayEnabled = false }
+        }
         input = InputSafetyCoordinator(machine: GestureMachine(halfChord: config.halfModifiers, thirdsChord: config.thirdsModifiers, cancel: config.cancelKey, keypad: config.keypad, compact: config.compact))
     }
     private func refreshPermission() {
+        observeTapHealth(source: "permission-poll")
         diagnostics?.record(nil, "health secure=\(IsSecureEventInputEnabled()) authorized=\(AccessibilityProvider.trusted) tap=\(keyboard.isHealthy) active=\(input.machine.active != nil)")
         if IsSecureEventInputEnabled(), input.machine.active != nil { apply(input.secureInputBlocked()) }
         if AccessibilityProvider.trusted {
-            if !keyboard.isHealthy { startKeyboardMonitoring() }
+            if !keyboard.isHealthy {
+                diagnostics?.record(nil, "tap-restart-request source=permission-poll")
+                startKeyboardMonitoring()
+                observeTapHealth(source: "permission-poll-restart")
+            }
         } else {
             if keyboard.isHealthy || input.machine.active != nil { apply(input.tapDisabled()); hud.show("Accessibility permission is required; keyboard input is passing through.") }
             keyboard.stop()
@@ -71,6 +91,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func handle(_ event: GestureEvent, diagnosticID: UInt32?) -> InputDecision {
+        observeTapHealth(source: "event", diagnosticID: diagnosticID)
+        // Preserve counts around cancellation/rearming, including untagged input,
+        // without recording physical key identities or text.
+        let trackingBefore = diagnostics != nil ? input.machine.trackingSummary : nil
+        let wasBypassed = input.machine.bypassed
         diagnosticGesture = diagnosticID
         defer { diagnosticGesture = nil }
         if let diagnosticID {
@@ -90,6 +115,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             logger.error("Slow event handling event=\(String(describing: event), privacy: .public) elapsed=\(elapsed, privacy: .public)s")
         }
         input = next
+        if let trackingBefore, diagnosticID != nil || wasBypassed || next.machine.bypassed {
+            diagnostics?.record(diagnosticID, "input-tracking tagged=\(diagnosticID != nil) before={\(trackingBefore)} after={\(next.machine.trackingSummary)}")
+        }
         if let diagnosticID {
             let stages = result.effects.map { effect -> String in
                 switch effect {
@@ -121,6 +149,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func measured<T>(_ name: String, _ operation: () throws -> T) rethrows -> T {
         guard let diagnostics, let diagnosticGesture else { return try operation() }
         return try diagnostics.measure(diagnosticGesture, name, operation)
+    }
+    private func observeTapHealth(source: String, diagnosticID: UInt32? = nil) {
+        let healthy = keyboard.isHealthy
+        if lastObservedTapHealth != healthy {
+            diagnostics?.record(diagnosticID, "tap-observed-change source=\(source) previous=\(lastObservedTapHealth.map(String.init) ?? "unknown") current=\(healthy)")
+            lastObservedTapHealth = healthy
+        }
     }
 
     private func captureTarget() -> Bool {

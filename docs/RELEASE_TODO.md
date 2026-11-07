@@ -1,8 +1,8 @@
 # Release TODO
 
-Return to publishing the source on GitHub after the remaining correctness checks.
-The optimized overlay passed 35,643 overnight placements. The integrated automated suite passes 84 tests.
-The new Focus matrix passed 20/20 cases; mixed coverage passed 64/64 on display 2.
+Testing is accepted as sufficient for v0.1 by the user on November 6, 2026.
+The latest overnight runs passed 23,153 exercises / 52,416 gestures; the automated
+suite passes 87 tests. Remaining work is release preparation and publication.
 
 - [x] Add live Focus / Restore harness coverage: expand/restore in both layout
   modes and key mappings; switch A→B, place B, return/restore A; independently
@@ -14,7 +14,8 @@ The new Focus matrix passed 20/20 cases; mixed coverage passed 64/64 on display 
   equality; cover coincident windows, fresh lookups, closure and process reuse.
 - [x] Integrate the release fixes and test harness into main; reconcile package,
   shared helpers and testing documentation.
-- [ ] Verify actual launch after logout/login. Default uninstall/reinstall,
+- [x] Verify actual launch after logout/login (user confirmed; one installed app
+  process verified afterward). Default uninstall/reinstall,
   configuration preservation and normal use afterward passed. Permission
   revocation/regrant passed after fixing coordinator health in b6a7e55.
   Config-removing uninstall and the optional extended environment matrix remain
@@ -29,12 +30,30 @@ The new Focus matrix passed 20/20 cases; mixed coverage passed 64/64 on display 
 - [x] Reconcile stale examples and decide retained opt-in diagnostics/test hooks;
   exclude machine-local handoffs, logs, samples and signing material from public
   source. MIT license and macOS CI workflow are on main.
-- [ ] Review historical local handoffs before the first public push; they are
-  excluded from the current tree but remain in Git history. No history rewrite
-  has been performed.
+- [x] Review historical local handoffs before the first public push: reviewed
+  all 12 file-history commits (11 retained versions and the removal). They contain
+  development notes, branch names, test results and window geometry; no secrets
+  or sensitive personal content found. Keep existing history. The current handoff
+  remains ignored; no history rewrite performed.
+- [x] Complete v0.1 stress validation; user accepted testing on November 6.
+  Historical zero-delay failures remain unresolved: completion
+  synchronization fixed the fixture/reset race. A later run passed 1,588
+  exercises before a tap interruption. The finite overlay-off comparison passed
+  2,000 exercises; overlay-on failed immediately after cancellation despite all
+  events and the completion acknowledgement arriving. Count-only rearming
+  diagnostics are installed. The November 5–6 overnight runs passed 23,153
+  exercises / 52,416 gestures across mixed stress, preferred pacing and
+  cancellation stress with overlays and diagnostics enabled. Neither failure
+  reproduced; their causes remain unresolved. Local evidence is indexed in
+  build/overnight-results-2026-11-06.md. Native lifecycle tracing also exposed a
+  startup exclusivity crash during preflight; its conflicting input-state read
+  was removed, 87 tests passed, and both finite launches and overnight runs passed.
 - [x] Install the tested main build normally in Applications; verify normal use
   with detailed tracing/sampling disabled. Signature and configuration preservation
   verified; user confirmed Accessibility, placements, Focus/Restore and cancellation.
+- [x] Review and commit the remaining implementation, diagnostic harness, tests
+  and documentation changes, including completion synchronization and count-only
+  rearming diagnostics.
 - [ ] Choose GitHub owner/name/visibility, create repository, configure origin,
   push integrated source and verify CI (no remote is configured yet).
 - [ ] Tag 0.1.0 and write release notes. Binary distribution is a separate choice.
