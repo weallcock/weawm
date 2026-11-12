@@ -17,3 +17,6 @@ DerivedData/
 *.key
 *.keychain
 *.keychain-db
+
+# Python scheduler/test caches.
+__pycache__/

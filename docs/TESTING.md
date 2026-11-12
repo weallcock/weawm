@@ -199,3 +199,12 @@ Core regression coverage also checks that cancellation discards the selected
 operation, does not rearm while the activation chord remains held, and permits a
 fresh gesture after all keys are released. Live cancellation checks window frames;
 overlay dismissal is verified through core effects and remains a visual manual check.
+
+## Scheduled nightly runs
+
+See [Nightly testing](NIGHTLY_TESTING.md) for the manual-start random
+screen/window/seed protocol, 06:00 cutoff, 15-minute check-ins and failure-free
+streak reports. Automatic midnight starts are disabled.
+`--stop-on-click` enables the continuous-mode mouse-stop control for finite runs.
+`--list-displays` prints current NSScreen indices and usable geometry as JSON
+without creating test windows or injecting input.

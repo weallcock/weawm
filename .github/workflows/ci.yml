@@ -19,3 +19,9 @@ jobs:
         run: swift --version
       - name: Run tests
         run: swift test
+      - name: Run nightly supervisor tests
+        run: python3 -m unittest discover -s Tests/NightlyRunnerTests -v
+      - name: Compile release app
+        run: swift build -c release --product WeaWM
+      - name: Compile placement harness
+        run: swift build --product WeaWMPlacementTestApp

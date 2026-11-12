@@ -20,6 +20,17 @@ if [[ "$needs_build" == true ]]; then
 else
     echo "Using verified existing placement-test build: $app_path"
 fi
+# A nightly batch may finish startup at the cutoff; never inject a new test late.
+if [[ -n "${WEAWM_TEST_START_DEADLINE:-}" ]]; then
+    if [[ ! "$WEAWM_TEST_START_DEADLINE" =~ ^[0-9]+$ ]]; then
+        echo "WEAWM_TEST_START_DEADLINE must be an epoch second." >&2
+        exit 2
+    fi
+    if [[ $(date +%s) -ge "$WEAWM_TEST_START_DEADLINE" ]]; then
+        echo "Nightly start cutoff reached; test not launched."
+        exit 3
+    fi
+fi
 open -W -n "$app_path" --args "$@" --report "$placement_log"
 tail -n 20 "$placement_log"
 echo "Full log path: $placement_log"

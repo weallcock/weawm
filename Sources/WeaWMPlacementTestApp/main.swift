@@ -36,6 +36,8 @@ private struct Options {
     var displayIndex: Int?
     var reportURL: URL?
     var continuous = false
+    var stopOnClick = false
+    var listDisplays = false
     var pacing: PlacementTestPacing = .paced
     var appTracing = "unknown"
     var coverage = "all"
@@ -84,6 +86,8 @@ private struct Options {
                 guard index < arguments.count, ["on", "off", "unknown"].contains(arguments[index]) else { throw HarnessError.usage("Invalid app tracing metadata.") }
                 result.appTracing = arguments[index]
             case "--continuous": result.continuous = true
+            case "--stop-on-click": result.stopOnClick = true
+            case "--list-displays": result.listDisplays = true
             case "--report":
                 index += 1
                 guard index < arguments.count else { throw HarnessError.usage("Missing path after --report.") }
@@ -761,7 +765,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
     }
 
     private func installStopMonitor() {
-        guard options.continuous else { return }
+        guard options.continuous || options.stopOnClick else { return }
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         stopMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
             guard let self else { return event }
@@ -882,14 +886,25 @@ Usage: ./scripts/run-placement-test.sh [options]
                     Durations must be 0..3600000 milliseconds
   --coverage SCOPE  all (default), grid (previous cases/seed order), focus, or cancel
   --continuous      Repeat until a mouse click on the visible test display (keys do not stop)
+  --stop-on-click   Enable the same mouse stop for a finite run
+  --list-displays   Print connected NSScreen indices and geometry as JSON, then exit
 """
 
 do {
     let options = try Options.parse(Array(CommandLine.arguments.dropFirst()))
-    let application = NSApplication.shared
-    let controller = HarnessController(options: options)
-    application.delegate = controller
-    application.run()
+    if options.listDisplays {
+        let displays: [[String: Any]] = NSScreen.screens.enumerated().map { index, screen in
+            ["index": index, "name": screen.localizedName,
+             "width": screen.visibleFrame.width, "height": screen.visibleFrame.height]
+        }
+        let data = try JSONSerialization.data(withJSONObject: displays, options: [.sortedKeys])
+        print(String(decoding: data, as: UTF8.self))
+    } else {
+        let application = NSApplication.shared
+        let controller = HarnessController(options: options)
+        application.delegate = controller
+        application.run()
+    }
 } catch HarnessError.help {
     print(usage)
 } catch {
