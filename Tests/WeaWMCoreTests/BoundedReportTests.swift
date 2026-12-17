@@ -2,6 +2,38 @@ import XCTest
 @testable import WeaWMCore
 
 final class BoundedReportTests: XCTestCase {
+    func testUnsafeReportDirectoriesAreRejected() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let directory = root.appendingPathComponent("reports")
+        try PrivateFile.prepareDiagnosticDirectory(directory)
+        for folder in [root, directory] {
+            XCTAssertEqual(try fm.attributesOfItem(atPath: folder.path)[.posixPermissions] as? Int, 0o700)
+        }
+        let link = root.appendingPathComponent("link")
+        try fm.createSymbolicLink(at: link, withDestinationURL: directory)
+        let linked = BoundedReport(url: link.appendingPathComponent("report"))
+        XCTAssertThrowsError(try linked.append("unsafe", continuation: ""))
+        let report = BoundedReport(url: directory.appendingPathComponent("report"))
+        try report.append("safe", continuation: "")
+        for mode in [0o720, 0o702] {
+            try fm.setAttributes([.posixPermissions: mode], ofItemAtPath: directory.path)
+            XCTAssertThrowsError(try report.append("unsafe", continuation: ""))
+        }
+    }
+
+    func testFailedExclusiveRenameLeavesNoTemporaryFile() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        try PrivateFile.prepareDiagnosticDirectory(root)
+        let url = root.appendingPathComponent("existing")
+        try PrivateFile.create(at: url, contents: Data()).close()
+        XCTAssertThrowsError(try PrivateFile.create(at: url, contents: Data(), replace: false))
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: root.path), ["existing"])
+    }
+
     func testReportReplacesSymlinkWithoutWritingThroughIt() throws {
         let fm = FileManager.default
         let directory = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

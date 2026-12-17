@@ -2,6 +2,18 @@ import XCTest
 @testable import WeaWMCore
 
 final class GeometryTests: XCTestCase {
+    func testAXFrameBounds() {
+        XCTAssertTrue(WMRect(x: -1_000_000, y: 1_000_000, width: 1_000_000, height: 1).isValidAXFrame)
+        for bad in [Double.nan, .infinity, -.infinity, -1_000_001, 1_000_001] {
+            XCTAssertFalse(WMRect(x: bad, y: 0, width: 1, height: 1).isValidAXFrame)
+            XCTAssertFalse(WMRect(x: 0, y: bad, width: 1, height: 1).isValidAXFrame)
+        }
+        for bad in [Double.nan, .infinity, -1, 0, 1_000_001] {
+            XCTAssertFalse(WMRect(x: 0, y: 0, width: bad, height: 1).isValidAXFrame)
+            XCTAssertFalse(WMRect(x: 0, y: 0, width: 1, height: bad).isValidAXFrame)
+        }
+    }
+
     func testSmallTerminalAdjustmentDoesNotWarnButOutlookMinimumWidthDoes() {
         XCTAssertFalse(FrameFeedbackPolicy.shouldWarn(
             desired: .init(x: -830, y: -1048, width: 1276, height: 1046),

@@ -17,9 +17,8 @@ public final class BoundedReport {
         guard UInt64(data.count + header.count) <= limit else {
             throw CocoaError(.fileWriteOutOfSpace)
         }
+        try PrivateFile.prepareDiagnosticDirectory(url.deletingLastPathComponent())
         if handle == nil {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
             handle = try PrivateFile.create(at: url, contents: Data())
         }
         if let current = handle, try current.offset() + UInt64(data.count) > limit {

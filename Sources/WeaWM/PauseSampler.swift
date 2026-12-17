@@ -42,7 +42,7 @@ final class PauseSampler: @unchecked Sendable {
         buffer.append(Data(header.utf8))
         log("sample-start slot=\(slot) pid=\(pid) stalled_since=\(stalledSince) file=\(file.lastPathComponent)")
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try PrivateFile.prepareDiagnosticDirectory(directory)
             try process.run()
             try pipe.fileHandleForWriting.close()
             let watchdog = DispatchWorkItem { [log] in
@@ -66,6 +66,7 @@ final class PauseSampler: @unchecked Sendable {
                 throw error
             }
             process.waitUntilExit()
+            try PrivateFile.prepareDiagnosticDirectory(directory)
             try PrivateFile.create(at: file, contents: buffer.data).close()
             log("sample-finish slot=\(slot) exit=\(process.terminationStatus) bytes=\(buffer.data.count) truncated=\(buffer.truncated) elapsed=\(ProcessInfo.processInfo.systemUptime - started)")
         } catch {

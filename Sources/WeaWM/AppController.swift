@@ -74,12 +74,17 @@ final class AppController: NSObject, NSApplicationDelegate {
         diagnostics?.record(nil, readiness)
         // One startup handshake permits comparisons with all detailed tracing off.
         if let path = ProcessInfo.processInfo.environment["WEAWM_DIAGNOSTIC_READY_FILE"], !path.isEmpty {
-            do { try Data((readiness + "\n").utf8).write(to: URL(fileURLWithPath: path), options: .atomic) }
+            do { try Self.writeReadiness(readiness, to: URL(fileURLWithPath: path)) }
             catch { logger.error("Could not write diagnostic readiness file.") }
         }
         #endif
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in Task { @MainActor in self?.refreshPermission() } }
     }
+    #if DEBUG || WEAWM_DIAGNOSTICS
+    nonisolated static func writeReadiness(_ message: String, to url: URL) throws {
+        try PrivateFile.create(at: url, contents: Data((message + "\n").utf8)).close()
+    }
+    #endif
     private static var configURL: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/WeaWM/config.toml") }
     private func apply(_ config: AppConfiguration) {
         if input != nil { apply(input.shutdown()) }

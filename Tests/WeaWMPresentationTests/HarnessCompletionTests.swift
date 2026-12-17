@@ -8,6 +8,24 @@ import WeaWMCore
 private final class MutationHistory { var frames: [String] = [] }
 
 final class HarnessCompletionTests: XCTestCase {
+    func testReadinessFileIsPrivate() throws {
+        let fm = FileManager.default
+        let url = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: url) }
+        try AppController.writeReadiness("ready", to: url)
+        XCTAssertEqual(try fm.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, 0o600)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "ready\n")
+    }
+
+    func testPlacementCompletionNameMatchesReceiver() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/WeaWMPlacementTestApp/main.swift")
+        let source = try String(contentsOf: url, encoding: .utf8)
+        let match = try XCTUnwrap(source.firstMatch(of: /^\s*let\s+completionName\s*=\s*"([^"]*)"/.anchorsMatchLineEndings()))
+        XCTAssertEqual(String(match.1), HarnessCompletion.notification)
+    }
+
     @MainActor
     func testAcknowledgementWaitsForEarlierDeferredMutation() async {
         let completed = expectation(description: "completion after final mutation")

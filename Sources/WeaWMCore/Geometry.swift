@@ -7,6 +7,11 @@ public struct WMRect: Equatable, Sendable {
     public init(x: Double, y: Double, width: Double, height: Double) { origin = .init(x: x, y: y); size = .init(width: width, height: height) }
     public var minX: Double { origin.x }; public var minY: Double { origin.y }
     public var maxX: Double { origin.x + size.width }; public var maxY: Double { origin.y + size.height }
+    // Allow even very large multi-display layouts while excluding extreme AX values.
+    package var isValidAXFrame: Bool {
+        size.width > 0 && size.height > 0 &&
+            [minX, minY, size.width, size.height].allSatisfy { $0.isFinite && abs($0) <= 1_000_000 }
+    }
     public func inset(_ amount: Double) throws -> WMRect {
         guard amount >= 0 else { throw GeometryError.negativePadding }
         let result = WMRect(x: minX + amount, y: minY + amount, width: size.width - 2 * amount, height: size.height - 2 * amount)

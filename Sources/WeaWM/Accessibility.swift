@@ -42,9 +42,10 @@ final class AXWindow {
     func frame() throws -> WMRect {
         let p: AXValue = try value(kAXPositionAttribute, as: AXValue.self), s: AXValue = try value(kAXSizeAttribute, as: AXValue.self)
         var point = CGPoint.zero, size = CGSize.zero
-        guard AXValueGetValue(p, .cgPoint, &point), AXValueGetValue(s, .cgSize, &size),
-              point.x.isFinite, point.y.isFinite, size.width.isFinite, size.height.isFinite else { throw WindowError.invalid }
-        return WMRect(x: point.x, y: point.y, width: size.width, height: size.height)
+        guard AXValueGetValue(p, .cgPoint, &point), AXValueGetValue(s, .cgSize, &size) else { throw WindowError.invalid }
+        let frame = WMRect(x: point.x, y: point.y, width: size.width, height: size.height)
+        guard frame.isValidAXFrame else { throw WindowError.invalid }
+        return frame
     }
     func setFrame(_ frame: WMRect, anchor: CGPoint = .zero, order: FrameMutationOrder = .sizeThenPosition) throws -> WMRect {
         let old = try self.frame(); var size = CGSize(width: frame.size.width, height: frame.size.height)
