@@ -17,10 +17,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!; private var permissionTimer: Timer?
     private var overlayEnabled = true
     private var onboardingShown = false
+    #if DEBUG || WEAWM_DIAGNOSTICS
     private let diagnostics = GestureDiagnostics()
     private var diagnosticGesture: UInt32?
+    #endif
     private var lastSecureInputNotice = -Double.infinity
+    #if DEBUG || WEAWM_DIAGNOSTICS
     private var lastObservedTapHealth: Bool?
+    #endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -30,10 +34,13 @@ final class AppController: NSObject, NSApplicationDelegate {
             guard let self else { return }
             for id in ids {
                 self.states.remove(id)
+                #if DEBUG || WEAWM_DIAGNOSTICS
                 self.diagnostics?.record(nil, "identity-retired pid=\(id.pid) identity=\(id.token) reason=\(reason)")
+                #endif
             }
         }
         buildMenu()
+        #if DEBUG || WEAWM_DIAGNOSTICS
         keyboard.traceHandler = { [weak self] message in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -42,15 +49,26 @@ final class AppController: NSObject, NSApplicationDelegate {
                 self.diagnostics?.record(nil, message)
             }
         }
+        #endif
         keyboard.handler = { [weak self] event, diagnosticID in MainActor.assumeIsolated { self?.handle(event, diagnosticID: diagnosticID) ?? .passThrough } }
+        #if DEBUG || WEAWM_DIAGNOSTICS
         keyboard.callbackTimingHandler = { [weak self] diagnosticID, elapsed in
             guard let diagnosticID else { return }
             MainActor.assumeIsolated { self?.diagnostics?.record(diagnosticID, "tap-callback-end elapsed=\(elapsed)") }
         }
+        #endif
         keyboard.canReenable = { AccessibilityProvider.trusted }
-        keyboard.resetHandler = { [weak self] reason in MainActor.assumeIsolated { self?.diagnostics?.record(nil, "tap-disabled reason=\(reason)"); self?.handleTapDisabled() } }
+        keyboard.resetHandler = { [weak self] reason in
+            MainActor.assumeIsolated {
+                #if DEBUG || WEAWM_DIAGNOSTICS
+                self?.diagnostics?.record(nil, "tap-disabled reason=\(reason)")
+                #endif
+                self?.handleTapDisabled()
+            }
+        }
         keyboard.recoveryHandler = { [weak self] succeeded in MainActor.assumeIsolated { self?.handleTapRecovery(succeeded) } }
         if AccessibilityProvider.trusted { startKeyboardMonitoring() } else { showOnboarding() }
+        #if DEBUG || WEAWM_DIAGNOSTICS
         let session = ProcessInfo.processInfo.environment["WEAWM_DIAGNOSTIC_SESSION"] ?? "manual"
         let readiness = "ready session=\(session) authorized=\(AccessibilityProvider.trusted) tap=\(keyboard.isHealthy) overlay=\(overlayEnabled)"
         diagnostics?.record(nil, readiness)
@@ -59,29 +77,38 @@ final class AppController: NSObject, NSApplicationDelegate {
             do { try Data((readiness + "\n").utf8).write(to: URL(fileURLWithPath: path), options: .atomic) }
             catch { logger.error("Could not write diagnostic readiness file.") }
         }
+        #endif
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in Task { @MainActor in self?.refreshPermission() } }
     }
     private static var configURL: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/WeaWM/config.toml") }
     private func apply(_ config: AppConfiguration) {
         if input != nil { apply(input.shutdown()) }
         overlayEnabled = config.overlayEnabled; hud.enabled = config.hudEnabled
+        #if DEBUG || WEAWM_DIAGNOSTICS
         // Diagnostic comparisons change only this process, never the user's file.
         let environment = ProcessInfo.processInfo.environment
         if environment["WEAWM_DIAGNOSTIC_SESSION"]?.isEmpty == false {
             if environment["WEAWM_TEST_OVERLAY"] == "on" { overlayEnabled = true }
             if environment["WEAWM_TEST_OVERLAY"] == "off" { overlayEnabled = false }
         }
+        #endif
         input = InputSafetyCoordinator(machine: GestureMachine(halfChord: config.halfModifiers, thirdsChord: config.thirdsModifiers, cancel: config.cancelKey, keypad: config.keypad, compact: config.compact))
     }
     private func refreshPermission() {
+        #if DEBUG || WEAWM_DIAGNOSTICS
         observeTapHealth(source: "permission-poll")
         diagnostics?.record(nil, "health secure=\(IsSecureEventInputEnabled()) authorized=\(AccessibilityProvider.trusted) tap=\(keyboard.isHealthy) active=\(input.machine.active != nil)")
+        #endif
         if IsSecureEventInputEnabled(), input.machine.active != nil { apply(input.secureInputBlocked()) }
         if AccessibilityProvider.trusted {
             if !keyboard.isHealthy {
+                #if DEBUG || WEAWM_DIAGNOSTICS
                 diagnostics?.record(nil, "tap-restart-request source=permission-poll")
+                #endif
                 startKeyboardMonitoring()
+                #if DEBUG || WEAWM_DIAGNOSTICS
                 observeTapHealth(source: "permission-poll-restart")
+                #endif
             }
         } else {
             if keyboard.isHealthy || input.machine.active != nil { apply(input.tapDisabled()); hud.show("Accessibility permission is required; keyboard input is passing through.") }
@@ -90,7 +117,16 @@ final class AppController: NSObject, NSApplicationDelegate {
         rebuildMenu()
     }
 
+    nonisolated static func eventKind(_ event: GestureEvent) -> String {
+        switch event {
+        case .flags: return "modifiers"
+        case .keyDown, .unmappedKeyDown: return "key-down"
+        case .keyUp, .unmappedKeyUp: return "key-up"
+        }
+    }
+
     private func handle(_ event: GestureEvent, diagnosticID: UInt32?) -> InputDecision {
+        #if DEBUG || WEAWM_DIAGNOSTICS
         observeTapHealth(source: "event", diagnosticID: diagnosticID)
         // Preserve counts around cancellation/rearming, including untagged input,
         // without recording physical key identities or text.
@@ -99,22 +135,18 @@ final class AppController: NSObject, NSApplicationDelegate {
         diagnosticGesture = diagnosticID
         defer { diagnosticGesture = nil }
         if let diagnosticID {
-            let kind: String
-            switch event {
-            case .flags: kind = "modifiers"
-            case .keyDown, .unmappedKeyDown: kind = "key-down"
-            case .keyUp, .unmappedKeyUp: kind = "key-up"
-            }
-            diagnostics?.record(diagnosticID, "received kind=\(kind) active=\(input.machine.active != nil) selections=\(input.machine.active?.selected.count ?? 0) secure=\(IsSecureEventInputEnabled()) tap=\(keyboard.isHealthy)")
+            diagnostics?.record(diagnosticID, "received kind=\(Self.eventKind(event)) active=\(input.machine.active != nil) selections=\(input.machine.active?.selected.count ?? 0) secure=\(IsSecureEventInputEnabled()) tap=\(keyboard.isHealthy)")
         }
+        #endif
         let started = CFAbsoluteTimeGetCurrent()
         var next = input!
         let result = next.handle(event, authorized: AccessibilityProvider.trusted, tapIsHealthy: keyboard.isHealthy, secureInputEnabled: IsSecureEventInputEnabled(), captureTarget: { [weak self] _ in self?.captureTarget() == true }, targetIsValid: { [weak self] in guard let self else { return false }; return self.measured("input.validate-target") { self.deferredEffects.target?.window.isValid() == true } })
         let elapsed = CFAbsoluteTimeGetCurrent() - started
         if elapsed >= 0.05 {
-            logger.error("Slow event handling event=\(String(describing: event), privacy: .public) elapsed=\(elapsed, privacy: .public)s")
+            logger.error("Slow event handling kind=\(Self.eventKind(event), privacy: .public) elapsed=\(elapsed, privacy: .public)s")
         }
         input = next
+        #if DEBUG || WEAWM_DIAGNOSTICS
         if let trackingBefore, diagnosticID != nil || wasBypassed || next.machine.bypassed {
             diagnostics?.record(diagnosticID, "input-tracking tagged=\(diagnosticID != nil) before={\(trackingBefore)} after={\(next.machine.trackingSummary)}")
         }
@@ -132,24 +164,34 @@ final class AppController: NSObject, NSApplicationDelegate {
             }.joined(separator: ",")
             diagnostics?.record(diagnosticID, "handled decision=\(result.decision) active=\(next.machine.active != nil) selections=\(next.machine.active?.selected.count ?? 0) effects=\(stages) elapsed=\(elapsed)")
         }
+        #endif
         // A CGEvent tap must return promptly or macOS disables it and delivers
         // subsequent keys to the foreground application. Keep the state change
         // and consume/pass decision synchronous, but perform UI and AX effects
         // on the next main-run-loop turn.
         let batch = deferredEffects.prepare(result)
         if !result.effects.isEmpty {
+            #if DEBUG || WEAWM_DIAGNOSTICS
             let enqueued = ProcessInfo.processInfo.systemUptime
+            #endif
             DispatchQueue.main.async { [weak self] in
+                #if DEBUG || WEAWM_DIAGNOSTICS
                 if let diagnosticID { self?.diagnostics?.record(diagnosticID, "batch-queue-delay elapsed=\(ProcessInfo.processInfo.systemUptime - enqueued)") }
+                #endif
                 self?.apply(batch, diagnosticID: diagnosticID)
             }
         }
         return result.decision
     }
     private func measured<T>(_ name: String, _ operation: () throws -> T) rethrows -> T {
+        #if DEBUG || WEAWM_DIAGNOSTICS
         guard let diagnostics, let diagnosticGesture else { return try operation() }
         return try diagnostics.measure(diagnosticGesture, name, operation)
+        #else
+        return try operation()
+        #endif
     }
+    #if DEBUG || WEAWM_DIAGNOSTICS
     private func observeTapHealth(source: String, diagnosticID: UInt32? = nil) {
         let healthy = keyboard.isHealthy
         if lastObservedTapHealth != healthy {
@@ -157,15 +199,20 @@ final class AppController: NSObject, NSApplicationDelegate {
             lastObservedTapHealth = healthy
         }
     }
+    #endif
 
     private func captureTarget() -> Bool {
         do {
             let window = try measured("capture.focused-window") { try AccessibilityProvider.focusedWindow() }
+            #if DEBUG || WEAWM_DIAGNOSTICS
             if let diagnosticGesture, let diagnostics {
                 window.diagnosticHandler = { [weak diagnostics] stage in diagnostics?.record(diagnosticGesture, stage) }
             }
+            #endif
             guard let screen = screen(for: try measured("capture.frame") { try window.frame() }) else { deferredEffects.target = nil; return false }
+            #if DEBUG || WEAWM_DIAGNOSTICS
             if let diagnosticGesture { diagnostics?.record(diagnosticGesture, "capture-target pid=\(window.id.pid) identity=\(window.id.token)") }
+            #endif
             deferredEffects.target = TargetContext(window: window, screen: screen)
             return true
         }
@@ -176,14 +223,20 @@ final class AppController: NSObject, NSApplicationDelegate {
         apply(deferredEffects.prepare(result))
     }
     private func apply(_ batch: DeferredInputEffects<TargetContext>.Batch, diagnosticID: UInt32? = nil) {
+        #if DEBUG || WEAWM_DIAGNOSTICS
         let previous = diagnosticGesture
         diagnosticGesture = diagnosticID
         defer { diagnosticGesture = previous }
+        #endif
         guard deferredEffects.isCurrent(batch) else {
+            #if DEBUG || WEAWM_DIAGNOSTICS
             if let diagnosticID { diagnostics?.record(diagnosticID, "batch-discarded stale") }
+            #endif
             return
         }
+        #if DEBUG || WEAWM_DIAGNOSTICS
         if let diagnosticID { diagnostics?.record(diagnosticID, "batch-apply") }
+        #endif
         if IsSecureEventInputEnabled(), batch.result.effects.contains(where: {
             if case .showOverlay = $0 { return true }
             if case .commit = $0 { return true }
@@ -192,21 +245,29 @@ final class AppController: NSObject, NSApplicationDelegate {
         for effect in batch.result.effects {
             switch effect {
             case .showOverlay(let mode):
+                #if DEBUG || WEAWM_DIAGNOSTICS
                 if let diagnosticID, let diagnostics {
                     overlay.diagnosticHandler = { [weak diagnostics] stage in diagnostics?.record(diagnosticID, stage) }
                 } else { overlay.diagnosticHandler = nil }
+                #endif
                 guard let target = batch.target else { abandonInput(); return }
                 if overlayEnabled { measured("overlay.show") { overlay.show(on: target.screen, mode: mode, keypad: configManager.active.keypad, compact: configManager.active.compact, cancelLabel: configManager.active.cancelKey.rawValue) } }
             case .updateSelection(let cells, let status): measured("overlay.update") { overlay.update(cells, status: status) }
             case .cancelOverlay: measured("overlay.cancel") { overlay.cancel() }
             case .commit(let mode, let selected):
                 guard AccessibilityProvider.trusted, let target = batch.target, measured("commit.validate-target", { target.window.isValid() }) else {
+                    #if DEBUG || WEAWM_DIAGNOSTICS
                     if let diagnosticID { diagnostics?.record(diagnosticID, "commit-skipped target-or-permission-invalid") }
+                    #endif
                     abandonInput(); return
                 }
+                #if DEBUG || WEAWM_DIAGNOSTICS
                 if let diagnosticID { diagnostics?.record(diagnosticID, "commit-start pid=\(target.window.id.pid) identity=\(target.window.id.token) selections=\(selected.count)") }
+                #endif
                 measured("commit.apply") { commit(mode: mode, selected: selected, window: target.window, screen: target.screen) }
+                #if DEBUG || WEAWM_DIAGNOSTICS
                 if let diagnosticID { diagnostics?.record(diagnosticID, "commit-end") }
+                #endif
             case .dismissOverlay: measured("overlay.dismiss") { overlay.dismiss() }
             case .releaseTarget: break // Released synchronously when the batch was prepared.
             case .notice(.secureInputEnabled):
@@ -223,11 +284,18 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     @discardableResult private func startKeyboardMonitoring() -> Bool {
         apply(input.startTap(using: keyboard.start))
+        #if DEBUG || WEAWM_DIAGNOSTICS
         diagnostics?.record(nil, "tap-start succeeded=\(input.tapHealthy)")
+        #endif
         return input.tapHealthy
     }
     private func handleTapDisabled() { apply(input.tapDisabled()) }
-    private func handleTapRecovery(_ succeeded: Bool) { diagnostics?.record(nil, "tap-recovery succeeded=\(succeeded)"); apply(input.tapRecovery(succeeded: succeeded)) }
+    private func handleTapRecovery(_ succeeded: Bool) {
+        #if DEBUG || WEAWM_DIAGNOSTICS
+        diagnostics?.record(nil, "tap-recovery succeeded=\(succeeded)")
+        #endif
+        apply(input.tapRecovery(succeeded: succeeded))
+    }
     private func abandonInput() { apply(input.unexpectedInput()) }
     private func commit(mode: LayoutMode, selected: Set<LayoutOperation>, window: AXWindow, screen: NSScreen) {
         if selected == [.focusSize] { toggleFocus(window, screen: screen); return }
@@ -296,14 +364,20 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     private func apply(_ frame: WMRect, to window: AXWindow) { do { try applyChecked(frame, to: window) } catch { report(error) } }
     @discardableResult private func applyChecked(_ desired: WMRect, to window: AXWindow, anchor: CGPoint = .zero, reportConstraint: Bool = true, order: FrameMutationOrder = .sizeThenPosition) throws -> Bool {
+        #if DEBUG || WEAWM_DIAGNOSTICS
         if let diagnosticGesture { diagnostics?.record(diagnosticGesture, "frame-request pid=\(window.id.pid) order=\(order) desired=\(desired)") }
+        #endif
         let actual: WMRect
         do { actual = try window.setFrame(desired, anchor: anchor, order: order) }
         catch {
+            #if DEBUG || WEAWM_DIAGNOSTICS
             if let diagnosticGesture { diagnostics?.record(diagnosticGesture, "frame-error error=\(error)") }
+            #endif
             throw error
         }
+        #if DEBUG || WEAWM_DIAGNOSTICS
         if let diagnosticGesture { diagnostics?.record(diagnosticGesture, "frame-result actual=\(actual)") }
+        #endif
         let matches = abs(actual.minX - desired.minX) <= 1.5
             && abs(actual.minY - desired.minY) <= 1.5
             && abs(actual.size.width - desired.size.width) <= 1.5

@@ -1,3 +1,4 @@
+#if DEBUG || WEAWM_DIAGNOSTICS
 import Foundation
 import OSLog
 import WeaWMCore
@@ -97,3 +98,4 @@ final class GestureDiagnostics: @unchecked Sendable {
         }
     }
 }
+#endif

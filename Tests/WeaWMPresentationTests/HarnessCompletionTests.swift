@@ -1,3 +1,4 @@
+#if DEBUG || WEAWM_DIAGNOSTICS
 import AppKit
 import XCTest
 import WeaWMCore
@@ -39,3 +40,4 @@ final class HarnessCompletionTests: XCTestCase {
         }
     }
 }
+#endif

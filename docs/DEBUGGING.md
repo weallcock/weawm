@@ -83,12 +83,12 @@ See [Testing](TESTING.md) for coverage scopes, pacing, permissions and controls.
 
 ## Correlated placement diagnostics
 
-Build the app first, then use the diagnostic runner from the repository root.
+Build the optimized diagnostics app first, then use the diagnostic runner from the repository root.
 The following is a finite full-coverage run; choose the display index for your
 empty test Space (`2` is an example):
 
 ```bash
-./scripts/build.sh release
+./scripts/build.sh diagnostics
 caffeinate -di ./scripts/run-diagnostic-placement-test.sh \
   "$PWD/build/WeaWM.app" \
   --seed 54321 --iterations 73 --windows 20 --display 2 \
@@ -111,6 +111,8 @@ Reports in the harness `build/` directory:
 
 Each report retains one 5 MiB current file and one 5 MiB `.previous` segment:
 **20 MiB total for both report pairs**. Rotation retains the run/seed context.
+
+Only debug and optimized diagnostics builds include harness acknowledgements and diagnostic hooks. Release builds omit both.
 
 Detailed app tracing is opt-in through `WEAWM_GESTURE_DIAGNOSTICS`; ordinary
 unmarked typing is excluded. Logs contain no key identities, text, window titles,
@@ -142,7 +144,7 @@ the operation responsible. The harness still fails missed placements normally.
 For the post-cancellation rearming investigation, run:
 
 ```bash
-bash scripts/run-rearming-reproduction.sh "$HOME/Applications/WeaWM.app"
+bash scripts/run-rearming-reproduction.sh "$PWD/build/WeaWM.app"
 ```
 
 This runs one full 73-exercise cycle with seed 54321 (including the observed
@@ -165,7 +167,7 @@ modifier/chord recognition. Counts do not establish which physical key was held.
 For a finite zero-delay comparison (2,000 exercises per overlay setting):
 
 ```bash
-bash scripts/run-zero-overlay-comparison.sh "$HOME/Applications/WeaWM.app"
+bash scripts/run-zero-overlay-comparison.sh "$PWD/build/WeaWM.app"
 ```
 
 It runs overlay on, then off, with seed 54321, full coverage, 20 windows and

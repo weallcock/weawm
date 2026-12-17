@@ -2,10 +2,14 @@
 set -euo pipefail
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 configuration="${1:-debug}"
-case "$configuration" in debug|release) ;; *) echo "usage: $0 [debug|release]" >&2; exit 2;; esac
+case "$configuration" in
+    debug|release) set -- -c "$configuration" ;;
+    diagnostics) set -- -c release --scratch-path .build/diagnostics -Xswiftc -DWEAWM_DIAGNOSTICS ;;
+    *) echo "usage: $0 [debug|release|diagnostics]" >&2; exit 2 ;;
+esac
 cd "$repo_dir"
-swift build -c "$configuration" --product WeaWM
-binary_path="$(swift build -c "$configuration" --show-bin-path)/WeaWM"
+swift build "$@" --product WeaWM
+binary_path="$(swift build "$@" --show-bin-path)/WeaWM"
 app_dir="$repo_dir/build/WeaWM.app"
 if [[ "$app_dir" != "$repo_dir/build/WeaWM.app" ]]; then echo "Refusing unsafe build path: $app_dir" >&2; exit 1; fi
 /bin/rm -rf "$app_dir"

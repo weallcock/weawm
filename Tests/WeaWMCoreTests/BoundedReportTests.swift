@@ -2,6 +2,24 @@ import XCTest
 @testable import WeaWMCore
 
 final class BoundedReportTests: XCTestCase {
+    func testReportReplacesSymlinkWithoutWritingThroughIt() throws {
+        let fm = FileManager.default
+        let directory = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("report")
+        let report = BoundedReport(url: url)
+        try report.append("original", continuation: "")
+        report.close()
+        XCTAssertEqual(try fm.attributesOfItem(atPath: directory.path)[.posixPermissions] as? Int, 0o700)
+        let target = directory.appendingPathComponent("target")
+        try fm.moveItem(at: url, to: target)
+        try fm.createSymbolicLink(at: url, withDestinationURL: target)
+        try report.append("new", continuation: "")
+        report.close()
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "original\n")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "new\n")
+    }
+
     func testRepeatedRotationKeepsOnlyTwoBoundedSegmentsAndFinalResult() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -13,7 +31,10 @@ final class BoundedReportTests: XCTestCase {
         report.close()
         let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         XCTAssertEqual(Set(files.map(\.lastPathComponent)), ["run.log", "run.log.previous"])
-        for file in files { XCTAssertLessThanOrEqual(try Data(contentsOf: file).count, 128) }
+        for file in files {
+            XCTAssertLessThanOrEqual(try Data(contentsOf: file).count, 128)
+            XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
+        }
         let current = try String(contentsOf: url, encoding: .utf8)
         XCTAssertTrue(current.hasPrefix("CONTINUE seed=12345"))
         XCTAssertTrue(current.contains("STOP seed=12345 completed=100 reason=mouse click"))

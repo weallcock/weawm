@@ -1,5 +1,7 @@
 # Nightly placement tests
 
+Before starting, run `./scripts/build.sh diagnostics` to prepare the optimized `build/WeaWM.app` for the harness. The supervisor restores the installed app afterward.
+
 Testing starts only when the user explicitly asks to start at sign-off. The
 previous automatic midnight LaunchAgent is disabled. Use
 `python3 scripts/nightly-placement-tests.py --start-now` for that authorized

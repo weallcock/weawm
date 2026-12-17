@@ -5,7 +5,9 @@ import WeaWMCore
 /// Geometry and small text layers are cached; selection changes only mutate
 /// layer colors/paths. No full-screen bitmap is redrawn for each selected key.
 final class OverlayView: NSView {
+    #if DEBUG || WEAWM_DIAGNOSTICS
     var diagnosticHandler: ((String) -> Void)?
+    #endif
     private struct Configuration: Equatable {
         let size: NSSize
         let mode: LayoutMode
@@ -46,7 +48,9 @@ final class OverlayView: NSView {
         // A retained overlay starts every gesture neutral, even after cancel or
         // an invalid/focus selection from the previous gesture.
         applySelection([], status: .valid, canceled: false)
+        #if DEBUG || WEAWM_DIAGNOSTICS
         diagnosticHandler?("overlay-cache rebuilt=\(rebuilt)")
+        #endif
         return rebuilt
     }
 
@@ -143,7 +147,9 @@ final class OverlayView: NSView {
 }
 
 @MainActor final class OverlayController {
+    #if DEBUG || WEAWM_DIAGNOSTICS
     var diagnosticHandler: ((String) -> Void)?
+    #endif
     private var window: NSPanel?
     private var view: OverlayView?
     func show(on screen: NSScreen, mode: LayoutMode, keypad: KeyMapping, compact: KeyMapping, cancelLabel: String) {
@@ -155,11 +161,15 @@ final class OverlayView: NSView {
             content.autoresizingMask = [.width, .height]
             panel.contentView = content
             window = panel; view = content
+            #if DEBUG || WEAWM_DIAGNOSTICS
             diagnosticHandler?("overlay-panel created")
+            #endif
         }
         guard let window, let view else { return }
         if window.frame != screen.visibleFrame { window.setFrame(screen.visibleFrame, display: false) }
+        #if DEBUG || WEAWM_DIAGNOSTICS
         view.diagnosticHandler = diagnosticHandler
+        #endif
         let labels = Dictionary(uniqueKeysWithValues: (1...9).map { ($0, "\(Self.label(keypad.cells[$0]!)) / \(Self.label(compact.cells[$0]!))") })
         view.configure(mode: mode, labels: labels, focusLabel: "\(Self.label(keypad.focusSize)) / \(Self.label(compact.focusSize))  Focus / Restore", cancelLabel: cancelLabel, scale: screen.backingScaleFactor)
         window.orderFrontRegardless()

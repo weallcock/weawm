@@ -23,7 +23,7 @@ Follow [MANUAL_TEST_PLAN.md](MANUAL_TEST_PLAN.md) for AX, event-tap, real-displa
 
 The opt-in test application creates and closes only its own untitled windows, sends real configured activation and placement keys through the macOS event system, and compares each resulting frame with `GridGeometry`. It does not run under `swift test` or in CI because it controls the live desktop and requires Accessibility permission.
 
-Start the installed WeaWM app, move the pointer to an empty desktop on the monitor to test, and run:
+Build with `./scripts/build.sh diagnostics` (optimized) or `./scripts/build.sh debug`. Only these builds acknowledge harness events, even when tracing is off. With the installed copy closed, start `build/WeaWM.app`, move the pointer to an empty desktop on the monitor to test, and run:
 
 ```bash
 ./scripts/run-placement-test.sh --seed 12345 --iterations 100 --windows 6

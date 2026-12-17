@@ -109,7 +109,11 @@ public final class ConfigurationManager: @unchecked Sendable {
     public let url: URL
     public init(url: URL, fileManager: FileManager = .default) throws {
         self.url = url
-        if !fileManager.fileExists(atPath: url.path) { try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true); try AppConfiguration.defaultTOML.write(to: url, atomically: true, encoding: .utf8) }
+        if !fileManager.fileExists(atPath: url.path) {
+            try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                            attributes: [.posixPermissions: 0o700])
+            try PrivateFile.create(at: url, contents: Data(AppConfiguration.defaultTOML.utf8), replace: false).close()
+        }
         active = try ConfigurationParser.parse(String(contentsOf: url, encoding: .utf8))
     }
     public init(url: URL, fallback: AppConfiguration) { self.url = url; self.active = fallback }

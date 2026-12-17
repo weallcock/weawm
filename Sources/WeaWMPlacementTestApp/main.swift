@@ -608,7 +608,13 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         let token = UInt32.random(in: 1...UInt32.max)
         let receipt = CompletionReceipt()
         let center = DistributedNotificationCenter.default()
-        let observer = center.addObserver(forName: Notification.Name(HarnessCompletion.notification),
+        #if DEBUG || WEAWM_DIAGNOSTICS
+        let completionName = HarnessCompletion.notification
+        #else
+        // Standalone optimized harness can drive a diagnostics-enabled app.
+        let completionName = "com.allcock.WeaWM.harness-completed"
+        #endif
+        let observer = center.addObserver(forName: Notification.Name(completionName),
                                           object: String(token), queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 receipt.received = true

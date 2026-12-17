@@ -18,20 +18,18 @@ public final class BoundedReport {
             throw CocoaError(.fileWriteOutOfSpace)
         }
         if handle == nil {
-            try Data().write(to: url, options: .atomic)
-            handle = try FileHandle(forWritingTo: url)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            handle = try PrivateFile.create(at: url, contents: Data())
         }
         if let current = handle, try current.offset() + UInt64(data.count) > limit {
             try current.close()
             handle = nil
             let previous = url.appendingPathExtension("previous")
-            if FileManager.default.fileExists(atPath: previous.path) {
-                try FileManager.default.removeItem(at: previous)
+            guard rename(url.path, previous.path) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
-            try FileManager.default.moveItem(at: url, to: previous)
-            try header.write(to: url, options: .atomic)
-            handle = try FileHandle(forWritingTo: url)
-            try handle?.seekToEnd()
+            handle = try PrivateFile.create(at: url, contents: header)
         }
         try handle?.write(contentsOf: data)
         try handle?.synchronize()

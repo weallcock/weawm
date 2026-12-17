@@ -14,6 +14,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'build' / 'nightly-tests'
 HARNESS = ROOT / 'build/WeaWMPlacementTestApp.app/Contents/MacOS/WeaWMPlacementTestApp'
+DIAGNOSTIC_APP = ROOT / 'build/WeaWM.app'
 APP = Path.home() / 'Applications/WeaWM.app'
 BASELINE = 42778
 
@@ -145,7 +146,7 @@ def run(start_now=False):
                                    WEAWM_DIAGNOSTIC_REPORT=str(base) + '-app.log',
                                    WEAWM_PAUSE_SAMPLE_DIR=str(base) + '-samples',
                                    WEAWM_TEST_START_DEADLINE=str(int(end.timestamp())))
-                command = ['bash', str(ROOT / 'scripts/run-diagnostic-placement-test.sh'), str(APP),
+                command = ['bash', str(ROOT / 'scripts/run-diagnostic-placement-test.sh'), str(DIAGNOSTIC_APP),
                            '--overlay', 'on', '--tracing', 'on', '--sampling', 'on',
                            '--key-delay', '0', '--key-settling', '0', '--idle', '0',
                            '--coverage', 'all', '--iterations', '2000', '--stop-on-click',

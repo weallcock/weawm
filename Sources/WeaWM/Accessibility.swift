@@ -8,12 +8,16 @@ enum WindowError: Error { case noWindow, notMovable, notResizable, invalid, time
 final class AXWindow {
     let element: AXUIElement
     let id: WindowID
+    #if DEBUG || WEAWM_DIAGNOSTICS
     var diagnosticHandler: ((String) -> Void)?
+    #endif
     private func timed<T>(_ stage: String, _ operation: () -> T) -> T {
+        #if DEBUG || WEAWM_DIAGNOSTICS
         guard let diagnosticHandler else { return operation() }
         let started = ProcessInfo.processInfo.systemUptime
         diagnosticHandler("ax-begin name=\(stage)")
         defer { diagnosticHandler("ax-end name=\(stage) elapsed=\(ProcessInfo.processInfo.systemUptime - started)") }
+        #endif
         return operation()
     }
     init(element: AXUIElement, id: WindowID) {
@@ -22,7 +26,12 @@ final class AXWindow {
     }
     private func value<T>(_ attribute: String, as: T.Type) throws -> T {
         var result: CFTypeRef?; let error = timed("read.\(attribute)") { AXUIElementCopyAttributeValue(element, attribute as CFString, &result) }
-        guard error == .success, let typed = result as? T else { throw WindowError.invalid }; return typed
+        guard error == .success, let result else { throw WindowError.invalid }
+        if T.self == AXValue.self {
+            guard CFGetTypeID(result) == AXValueGetTypeID() else { throw WindowError.invalid }
+        }
+        guard let typed = result as? T else { throw WindowError.invalid }
+        return typed
     }
     func bool(_ attribute: String) -> Bool { (try? value(attribute, as: NSNumber.self).boolValue) ?? false }
     func isValid() -> Bool { !bool(kAXMinimizedAttribute) && isSettable(kAXPositionAttribute) && (try? frame()) != nil }
@@ -33,7 +42,8 @@ final class AXWindow {
     func frame() throws -> WMRect {
         let p: AXValue = try value(kAXPositionAttribute, as: AXValue.self), s: AXValue = try value(kAXSizeAttribute, as: AXValue.self)
         var point = CGPoint.zero, size = CGSize.zero
-        guard AXValueGetValue(p, .cgPoint, &point), AXValueGetValue(s, .cgSize, &size) else { throw WindowError.invalid }
+        guard AXValueGetValue(p, .cgPoint, &point), AXValueGetValue(s, .cgSize, &size),
+              point.x.isFinite, point.y.isFinite, size.width.isFinite, size.height.isFinite else { throw WindowError.invalid }
         return WMRect(x: point.x, y: point.y, width: size.width, height: size.height)
     }
     func setFrame(_ frame: WMRect, anchor: CGPoint = .zero, order: FrameMutationOrder = .sizeThenPosition) throws -> WMRect {
