@@ -7,32 +7,32 @@ public enum PhysicalKey: String, CaseIterable, Codable, Sendable {
     case rightCommand, escape
 }
 public enum InputProfile: String, Sendable { case keypad, compact }
-public enum LayoutMode: String, Sendable { case half, thirds }
+public enum LayoutMode: String, Sendable { case quarters, thirds }
 public enum LayoutOperation: Hashable, Sendable { case cell(Int), focusSize }
 public enum SelectionStatus: Equatable, Sendable { case valid, invalid, focusSize }
 
-public enum HalfSelection: Equatable, Sendable {
+public enum QuartersSelection: Equatable, Sendable {
     case empty
     case placement(Set<GridCell>)
     case focusSize
     case invalid(String)
 }
 
-public enum HalfMode {
+public enum QuartersMode {
     public static let corners: Set<Int> = [1, 3, 7, 9]
-    public static func resolve(_ operations: Set<LayoutOperation>) -> HalfSelection {
+    public static func resolve(_ operations: Set<LayoutOperation>) -> QuartersSelection {
         if operations.isEmpty { return .empty }
         let digits = Set(operations.compactMap { if case .cell(let digit) = $0 { return digit }; return nil })
         if operations.contains(.focusSize) {
-            return operations.count == 1 ? .focusSize : .invalid("Selection must form one supported half-mode rectangle.")
+            return operations.count == 1 ? .focusSize : .invalid("Selection must form one valid rectangle in quarters mode.")
         }
         guard digits.isSubset(of: corners), digits.count == operations.count else {
-            return .invalid("Selection must form one supported half-mode rectangle.")
+            return .invalid("Selection must form one valid rectangle in quarters mode.")
         }
-        let cells = Set(digits.compactMap(GridCell.half))
+        let cells = Set(digits.compactMap(GridCell.quarters))
         return GridGeometry.isFilledRectangle(cells, columns: 2, rows: 2)
             ? .placement(cells)
-            : .invalid("Selection must form one supported half-mode rectangle.")
+            : .invalid("Selection must form one valid rectangle in quarters mode.")
     }
     public static func status(_ operations: Set<LayoutOperation>) -> SelectionStatus {
         switch resolve(operations) {
@@ -49,8 +49,8 @@ public struct OverlayLayout: Equatable, Sendable {
     public let digits: Set<Int>
     public let showsFocusLegend: Bool
     public static func forMode(_ mode: LayoutMode) -> Self {
-        mode == .half
-            ? .init(columns: 2, rows: 2, digits: HalfMode.corners, showsFocusLegend: true)
+        mode == .quarters
+            ? .init(columns: 2, rows: 2, digits: QuartersMode.corners, showsFocusLegend: true)
             : .init(columns: 3, rows: 3, digits: Set(1...9), showsFocusLegend: true)
     }
 }
@@ -80,15 +80,15 @@ public struct GestureMachine: Sendable {
     private var heldUnmappedKeys: Set<Int> = []
     /// Count-only diagnostics: never exposes keys typed outside the harness.
     public var trackingSummary: String {
-        "bypassed=\(bypassed) modifiers=\(held.count) mapped_keys=\(heldKeys.count) unmapped_keys=\(heldUnmappedKeys.count) active=\(active != nil) half_chord=\(halfChord.isSubset(of: held)) thirds_chord=\(thirdsChord.isSubset(of: held))"
+        "bypassed=\(bypassed) modifiers=\(held.count) mapped_keys=\(heldKeys.count) unmapped_keys=\(heldUnmappedKeys.count) active=\(active != nil) quarters_chord=\(quartersChord.isSubset(of: held)) thirds_chord=\(thirdsChord.isSubset(of: held))"
     }
-    public var halfChord: Set<PhysicalModifier>; public var thirdsChord: Set<PhysicalModifier>; public var cancel: PhysicalKey
+    public var quartersChord: Set<PhysicalModifier>; public var thirdsChord: Set<PhysicalModifier>; public var cancel: PhysicalKey
     public var keypad: KeyMapping; public var compact: KeyMapping
-    public init(halfChord: Set<PhysicalModifier>, thirdsChord: Set<PhysicalModifier>, cancel: PhysicalKey, keypad: KeyMapping, compact: KeyMapping) {
-        self.halfChord = halfChord; self.thirdsChord = thirdsChord; self.cancel = cancel; self.keypad = keypad; self.compact = compact
+    public init(quartersChord: Set<PhysicalModifier>, thirdsChord: Set<PhysicalModifier>, cancel: PhysicalKey, keypad: KeyMapping, compact: KeyMapping) {
+        self.quartersChord = quartersChord; self.thirdsChord = thirdsChord; self.cancel = cancel; self.keypad = keypad; self.compact = compact
     }
     public mutating func arm(_ mode: LayoutMode) -> Bool {
-        let chord = mode == .half ? halfChord : thirdsChord
+        let chord = mode == .quarters ? quartersChord : thirdsChord
         guard active == nil, !bypassed, chord.isSubset(of: held) else { return false }
         active = .init(mode: mode, chord: chord); return true
     }
@@ -113,7 +113,7 @@ public struct GestureMachine: Sendable {
                 }
                 return []
             }
-            let mode: LayoutMode? = halfChord.isSubset(of: held) ? .half : (thirdsChord.isSubset(of: held) ? .thirds : nil)
+            let mode: LayoutMode? = quartersChord.isSubset(of: held) ? .quarters : (thirdsChord.isSubset(of: held) ? .thirds : nil)
             if let mode { return [.requestActivation(mode)] }
             return []
         case .keyDown(let key):
@@ -123,13 +123,13 @@ public struct GestureMachine: Sendable {
             let mappedCell = profile.cells.first(where: { $0.value == key }).map { $0.key }
             let op: LayoutOperation? = key == profile.focusSize
                 ? .focusSize
-                : (current.mode == .thirds ? mappedCell.map(LayoutOperation.cell) : mappedCell.flatMap { HalfMode.corners.contains($0) ? .cell($0) : nil })
+                : (current.mode == .thirds ? mappedCell.map(LayoutOperation.cell) : mappedCell.flatMap { QuartersMode.corners.contains($0) ? .cell($0) : nil })
             if let op {
                 current.selected.insert(op); active = current
                 let cells = Set(current.selected.compactMap { if case .cell(let n) = $0 { return n }; return nil })
                 let status: SelectionStatus = current.selected.contains(.focusSize)
                     ? (current.selected.count == 1 ? .focusSize : .invalid)
-                    : (current.mode == .half ? HalfMode.status(current.selected) : (GridGeometry.isFilledRectangle(Set(cells.compactMap(GridCell.keypad)), columns: 3, rows: 3) ? .valid : .invalid))
+                    : (current.mode == .quarters ? QuartersMode.status(current.selected) : (GridGeometry.isFilledRectangle(Set(cells.compactMap(GridCell.keypad)), columns: 3, rows: 3) ? .valid : .invalid))
                 return [.updateSelection(cells, status), .swallow]
             }
             return [.swallow]

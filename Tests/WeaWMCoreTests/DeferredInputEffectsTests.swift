@@ -4,7 +4,7 @@ import XCTest
 final class DeferredInputEffectsTests: XCTestCase {
     private func coordinator() -> InputSafetyCoordinator {
         InputSafetyCoordinator(machine: GestureMachine(
-            halfChord: [.leftCommand, .leftOption], thirdsChord: [.leftCommand, .leftControl],
+            quartersChord: [.leftCommand, .leftOption], thirdsChord: [.leftCommand, .leftControl],
             cancel: .rightCommand, keypad: AppConfiguration.default.keypad, compact: AppConfiguration.default.compact
         ))
     }
@@ -35,7 +35,7 @@ final class DeferredInputEffectsTests: XCTestCase {
     func testOldReleaseCannotClearNewCapture() {
         var queue = DeferredInputEffects<String>()
         queue.target = "first"
-        let old = queue.prepare(.init(.passThrough, [.commit(.half, [.cell(7)]), .dismissOverlay, .releaseTarget]))
+        let old = queue.prepare(.init(.passThrough, [.commit(.quarters, [.cell(7)]), .dismissOverlay, .releaseTarget]))
         queue.target = "second"
         XCTAssertTrue(queue.isCurrent(old))
         XCTAssertEqual(old.target, "first")
@@ -46,8 +46,8 @@ final class DeferredInputEffectsTests: XCTestCase {
         var input = coordinator()
         var queue = DeferredInputEffects<String>()
         queue.target = "old"
-        let overlay = queue.prepare(.init(.passThrough, [.showOverlay(.half)]))
-        let commit = queue.prepare(.init(.passThrough, [.commit(.half, [.cell(7)]), .releaseTarget]))
+        let overlay = queue.prepare(.init(.passThrough, [.showOverlay(.quarters)]))
+        let commit = queue.prepare(.init(.passThrough, [.commit(.quarters, [.cell(7)]), .releaseTarget]))
         let reset = queue.prepare(input.tapDisabled())
         _ = input.tapRecovery(succeeded: true)
         queue.target = "new"
@@ -61,7 +61,7 @@ final class DeferredInputEffectsTests: XCTestCase {
         for result in [coordinator().shutdownResult(), InputResult(.resetAndPassThrough, [.dismissOverlay, .releaseTarget])] {
             var queue = DeferredInputEffects<String>()
             queue.target = "old"
-            let pending = queue.prepare(.init(.passThrough, [.commit(.half, [.cell(7)])]))
+            let pending = queue.prepare(.init(.passThrough, [.commit(.quarters, [.cell(7)])]))
             queue.invalidate()
             let cleanup = queue.prepare(result)
             XCTAssertFalse(queue.isCurrent(pending))

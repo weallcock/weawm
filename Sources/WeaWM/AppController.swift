@@ -97,7 +97,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             if environment["WEAWM_TEST_OVERLAY"] == "off" { overlayEnabled = false }
         }
         #endif
-        input = InputSafetyCoordinator(machine: GestureMachine(halfChord: config.halfModifiers, thirdsChord: config.thirdsModifiers, cancel: config.cancelKey, keypad: config.keypad, compact: config.compact))
+        input = InputSafetyCoordinator(machine: GestureMachine(quartersChord: config.quartersModifiers, thirdsChord: config.thirdsModifiers, cancel: config.cancelKey, keypad: config.keypad, compact: config.compact))
     }
     private func refreshPermission() {
         #if DEBUG || WEAWM_DIAGNOSTICS
@@ -305,8 +305,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func commit(mode: LayoutMode, selected: Set<LayoutOperation>, window: AXWindow, screen: NSScreen) {
         if selected == [.focusSize] { toggleFocus(window, screen: screen); return }
         if selected.contains(.focusSize) { hud.show("Focus / Restore cannot be combined with grid cells."); return }
-        if mode == .half {
-            switch HalfMode.resolve(selected) {
+        if mode == .quarters {
+            switch QuartersMode.resolve(selected) {
             case .placement(let cells): place(cells: cells, divisions: 2, window: window, screen: screen)
             case .focusSize: break // Handled above for both layout modes.
             case .invalid(let message): hud.show(message)

@@ -43,7 +43,7 @@ Screen-change notifications are recorded as `SCREEN_CHANGE` entries, including t
 
 The screen containing the pointer is selected by default. Pass `--display N` to select the `NSScreen.screens` index printed at startup. The application aborts before injecting input if any of its windows lands on a different display. The runner uses Launch Services so macOS attributes Accessibility access to **WeaWM Placement Test**, not the invoking terminal. On first use, grant that application when prompted and rerun the same command. Keep the reported seed to reproduce any failure.
 
-The test covers every valid filled thirds rectangle, supported half-mode corner/half placements, order-independent selection, and occasional duplicate selections. It deliberately does not open or close windows belonging to other applications. Secure Event Input, TCC revocation, application-specific constraints, and Space assignment remain manual tests. Focus / Restore is now part of the default generated exercise cycle.
+The test covers every valid filled thirds rectangle, supported quarters mode placements, order-independent selection, and occasional duplicate selections. It deliberately does not open or close windows belonging to other applications. Secure Event Input, TCC revocation, application-specific constraints, and Space assignment remain manual tests. Focus / Restore is now part of the default generated exercise cycle.
 
 Known UI automation limits include TCC prompts, System Settings, the Core Graphics event-tap callback itself, application-specific minimum sizes, Dock/menu-bar configuration, Stage Manager, multiple Spaces, and physical monitor arrangements. Fail-open callback decisions are exhaustively tested behind fakes; live TCC revocation and OS-generated tap-disable notifications remain controlled manual checks.
 
@@ -134,9 +134,9 @@ acknowledgement fails after five seconds rather than accepting geometry alone.
 
 `--coverage all` (default) mixes 45 grid cases, 20 Focus exercises, and 8 cancellation exercises
 (73 exercises with at least two windows).
-`--coverage grid` runs grid placements only, including all four half-mode corners.
+`--coverage grid` runs grid placements only, including all four quarters mode corners.
 Adding this case changes shuffled case order for earlier seeds. `--coverage focus` runs shuffled Focus exercises only. With at least
-two test windows, one 20-exercise cycle includes each combination of half/thirds
+two test windows, one 20-exercise cycle includes each combination of quarters/thirds
 mode, compact/keypad mapping and these scenarios:
 
 - Expand with configured Focus key `0`, then restore the exact original frame.
@@ -145,7 +145,7 @@ mode, compact/keypad mapping and these scenarios:
 - Manually move/resize an expanded test window, then restore its saved frame.
 - Place an expanded window; verify that placement clears only its Focus state,
   and the next expand/restore returns to the new placement rather than the old one.
-  Half mode uses all four corners here to verify full-area placement clears history.
+  Quarters mode uses all four corners here to verify full-area placement clears history.
 
 For a single window, only the 12 applicable scenarios are generated. `--iterations`
 counts complete exercises, not individual key gestures: a Focus exercise has

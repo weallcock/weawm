@@ -24,7 +24,7 @@ final class OverlayTests: XCTestCase {
     func testModeLabelsSizeAndScaleInvalidateStaticCache() async {
         await MainActor.run {
             let view = OverlayView(frame: NSRect(x: 0, y: 0, width: 1200, height: 800))
-            @MainActor func configure(_ mode: LayoutMode = .half, label: String = "A", scale: CGFloat = 1) -> Bool {
+            @MainActor func configure(_ mode: LayoutMode = .quarters, label: String = "A", scale: CGFloat = 1) -> Bool {
                 view.configure(mode: mode, labels: [7: label], focusLabel: "Focus", cancelLabel: "Esc", scale: scale)
             }
             XCTAssertTrue(configure())

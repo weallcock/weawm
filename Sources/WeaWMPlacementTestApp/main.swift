@@ -133,14 +133,14 @@ private struct PlacementCase {
         var result = coverage == "all" || coverage == "grid" ? all : []
         if coverage == "all" || coverage == "focus" {
             result += FocusExercise.all(windowCount: windowCount).map {
-                Self(mode: $0.mode, digits: [0], cells: [], divisions: $0.mode == .half ? 2 : 3, focus: $0)
+                Self(mode: $0.mode, digits: [0], cells: [], divisions: $0.mode == .quarters ? 2 : 3, focus: $0)
             }
         }
         if coverage == "all" || coverage == "cancel" {
-            for mode in [LayoutMode.half, .thirds] {
+            for mode in [LayoutMode.quarters, .thirds] {
                 for mapping in TestKeyboardMapping.allCases {
                     for digit in [1, 0] {
-                        result.append(Self(mode: mode, digits: [digit], cells: [], divisions: mode == .half ? 2 : 3,
+                        result.append(Self(mode: mode, digits: [digit], cells: [], divisions: mode == .quarters ? 2 : 3,
                                            cancellationMapping: mapping))
                     }
                 }
@@ -162,9 +162,9 @@ private struct PlacementCase {
                 }
             }
         }
-        let halfDigits = [[1], [3], [7], [9], [1, 3], [1, 7], [3, 9], [7, 9], [1, 3, 7, 9]]
-        result += halfDigits.map { digits in
-            .init(mode: .half, digits: digits, cells: Set(digits.compactMap(GridCell.half)), divisions: 2)
+        let quartersDigits = [[1], [3], [7], [9], [1, 3], [1, 7], [3, 9], [7, 9], [1, 3, 7, 9]]
+        result += quartersDigits.map { digits in
+            .init(mode: .quarters, digits: digits, cells: Set(digits.compactMap(GridCell.quarters)), divisions: 2)
         }
         return result
     }()
@@ -293,7 +293,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
                     if random.index(upperBound: 4) == 0 { digits.append(digits[random.index(upperBound: digits.count)]) }
                     let expected = try expectedFrame(for: placement, on: display, padding: configuration.padding)
                     gestureSequence &+= 1
-                    let chordCount = placement.mode == .half ? configuration.halfModifiers.count : configuration.thirdsModifiers.count
+                    let chordCount = placement.mode == .quarters ? configuration.quartersModifiers.count : configuration.thirdsModifiers.count
                     emit("SEND iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) targetPid=\(ProcessInfo.processInfo.processIdentifier) targetWindowNumber=\(window.windowNumber) case=\(placement.name) modifiers=\(chordCount * 2) downs=\(digits.count) ups=\(digits.count) before=\(NSStringFromRect(before)) expected=\(NSStringFromRect(expected)) secure=\(IsSecureEventInputEnabled())")
                     let postStart = ProcessInfo.processInfo.systemUptime
                     try await postGesture(mode: placement.mode, digits: digits, configuration: configuration, window: window)
@@ -360,7 +360,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         try await focusWindow(index, display: display)
         let window = windows[index], before = window.frame
         gestureSequence &+= 1
-        let chordCount = mode == .half ? configuration.halfModifiers.count : configuration.thirdsModifiers.count
+        let chordCount = mode == .quarters ? configuration.quartersModifiers.count : configuration.thirdsModifiers.count
         emit("SEND iteration=\(iteration) gesture=\(gestureSequence) window=\(index) targetPid=\(ProcessInfo.processInfo.processIdentifier) targetWindowNumber=\(window.windowNumber) step=\(name) mapping=\(mapping.rawValue) modifiers=\(chordCount * 2) downs=\(digits.count) ups=\(digits.count) before=\(NSStringFromRect(before)) expected=\(NSStringFromRect(expected)) secure=\(IsSecureEventInputEnabled())")
         let started = ProcessInfo.processInfo.systemUptime
         try await postGesture(mode: mode, digits: digits, configuration: configuration, window: window, mapping: mapping)
@@ -404,7 +404,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         try await focusWindow(windowIndex, display: display)
         let window = windows[windowIndex]
         gestureSequence &+= 1
-        let chordCount = exercise.mode == .half ? configuration.halfModifiers.count : configuration.thirdsModifiers.count
+        let chordCount = exercise.mode == .quarters ? configuration.quartersModifiers.count : configuration.thirdsModifiers.count
         emit("SEND iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) targetPid=\(ProcessInfo.processInfo.processIdentifier) targetWindowNumber=\(window.windowNumber) step=right-command-cancel mapping=\(mapping.rawValue) modifiers=\(chordCount * 2 + 2) downs=1 ups=1 before=\(NSStringFromRect(original)) expected=\(NSStringFromRect(original))")
         try await postGesture(mode: exercise.mode, digits: exercise.digits, configuration: configuration,
                               window: window, mapping: mapping, cancelWithRightCommand: true)
@@ -423,8 +423,8 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         emit("STEP_PASS iteration=\(iteration) gesture=\(gestureSequence) window=\(windowIndex) step=right-command-cancel")
         try await paceFocusStep()
         let grid = PlacementCase(mode: exercise.mode, digits: [9],
-                                 cells: [exercise.mode == .half ? GridCell.half(9)! : GridCell.keypad(9)!],
-                                 divisions: exercise.mode == .half ? 2 : 3)
+                                 cells: [exercise.mode == .quarters ? GridCell.quarters(9)! : GridCell.keypad(9)!],
+                                 divisions: exercise.mode == .quarters ? 2 : 3)
         let expected = try expectedFrame(for: grid, on: display, padding: configuration.padding)
         try await focusStep("after-cancellation", iteration: iteration, index: windowIndex, mode: exercise.mode,
                             digits: [9], mapping: mapping, expected: expected, display: display, configuration: configuration)
@@ -450,7 +450,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
         case .roundTrip:
             try await focusStep("restore-A", iteration: iteration, index: a, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: originalA, display: display, configuration: configuration)
         case .interleaved:
-            let grid = PlacementCase(mode: exercise.mode, digits: [9], cells: [exercise.mode == .half ? GridCell.half(9)! : GridCell.keypad(9)!], divisions: exercise.mode == .half ? 2 : 3)
+            let grid = PlacementCase(mode: exercise.mode, digits: [9], cells: [exercise.mode == .quarters ? GridCell.quarters(9)! : GridCell.keypad(9)!], divisions: exercise.mode == .quarters ? 2 : 3)
             let placedB = try expectedFrame(for: grid, on: display, padding: configuration.padding)
             try await focusStep("place-B", iteration: iteration, index: b, mode: exercise.mode, digits: [9], mapping: exercise.mapping, expected: placedB, display: display, configuration: configuration)
             try verify(a, full, "A must remain expanded after placing B")
@@ -476,9 +476,9 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
             try await paceFocusStep()
             try await focusStep("restore-after-manual-change", iteration: iteration, index: a, mode: exercise.mode, digits: [0], mapping: exercise.mapping, expected: originalA, display: display, configuration: configuration)
         case .placementClearsFocus:
-            let digits = exercise.mode == .half ? [1, 7, 9, 3] : [1]
-            let cells = Set(digits.compactMap { exercise.mode == .half ? GridCell.half($0) : GridCell.keypad($0) })
-            let grid = PlacementCase(mode: exercise.mode, digits: digits, cells: cells, divisions: exercise.mode == .half ? 2 : 3)
+            let digits = exercise.mode == .quarters ? [1, 7, 9, 3] : [1]
+            let cells = Set(digits.compactMap { exercise.mode == .quarters ? GridCell.quarters($0) : GridCell.keypad($0) })
+            let grid = PlacementCase(mode: exercise.mode, digits: digits, cells: cells, divisions: exercise.mode == .quarters ? 2 : 3)
             let placedFrame = try expectedFrame(for: grid, on: display, padding: configuration.padding)
             try await focusStep("place-A", iteration: iteration, index: a, mode: exercise.mode, digits: digits, mapping: exercise.mapping, expected: placedFrame, display: display, configuration: configuration)
             try await paceFocusStep()
@@ -549,7 +549,7 @@ private final class HarnessController: NSObject, NSApplicationDelegate {
     }
 
     private func postGesture(mode: LayoutMode, digits: [Int], configuration: AppConfiguration, window: NSWindow, mapping: TestKeyboardMapping = .compact, cancelWithRightCommand: Bool = false) async throws {
-        let modifiers = mode == .half ? configuration.halfModifiers : configuration.thirdsModifiers
+        let modifiers = mode == .quarters ? configuration.quartersModifiers : configuration.thirdsModifiers
         let chord = try modifiers.map(modifierDescriptor).sorted { $0.keyCode < $1.keyCode }
         var held: [ModifierDescriptor] = []
         var pressedKey: CGKeyCode?

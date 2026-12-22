@@ -257,8 +257,8 @@ selections do not schedule visual updates. No custom full-screen bitmap draw is
 performed per key. AppKit tests create views without displaying panels and cover
 cache invalidation, neutral resets and stable layer identities.
 
-Live checks: activate/release repeatedly in half and thirds modes; verify labels,
-valid/invalid selection colors, combined half outlines, Focus / Restore highlight
+Live checks: activate/release repeatedly in quarters and thirds modes; verify labels,
+valid/invalid selection colors, outlines around adjacent quarters, Focus / Restore highlight
 and cancellation notice. Reactivation must start neutral. Move between displays
 and change configuration to verify scale/geometry/labels refresh. Trace should
 show one `overlay-panel created` per app launch and `overlay-cache rebuilt=false`

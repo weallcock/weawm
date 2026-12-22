@@ -10,7 +10,7 @@ overlay_enabled = true
 hud_enabled = true
 cancel_key = "rightCommand"
 
-[half]
+[quarters]
 modifiers = ["leftCommand", "leftOption"]
 [thirds]
 modifiers = ["leftCommand", "leftControl"]
@@ -44,7 +44,7 @@ cell9 = "digit9"
 
 Supported modifiers are `leftCommand`, `rightCommand`, `leftOption`, `rightOption`, `leftControl`, `rightControl`, `leftShift`, `rightShift`, plus generic `command`, `option`, `control`, and `shift`. Generic Command conflicts with Right Command cancellation and is rejected. Supported keys are `keypad0`…`keypad9`, `keypadEnter`, `digit0`…`digit9`, `return`, `rightCommand`, and `escape`. Keypad and number-row keys remain physically distinct.
 
-The `focus_size` key (normally `0`) toggles Focus / Restore in both half and thirds modes and cannot be combined with a grid cell. Half mode uses only the configured mappings for cells `1`, `3`, `7`, and `9`. Corner selections are sticky mathematical sets: adjacent pairs form halves, while order and duplicate presses do not matter. All four corners fill the padded usable screen area as an ordinary placement and clear previous Focus/Restore history. Diagonals and three corners are invalid. Cells `2`, `4`, `5`, `6`, and `8` remain configurable because thirds mode uses them, but half mode ignores and swallows those keys. An active half gesture with no recognized selection is a silent no-op.
+The `focus_size` key (normally `0`) toggles Focus / Restore in both quarters and thirds modes and cannot be combined with a grid cell. Quarters mode uses only the configured mappings for cells `1`, `3`, `7`, and `9`. Corner selections are sticky mathematical sets: adjacent pairs cover 50% of the screen, while order and duplicate presses do not matter. All four corners fill the padded usable screen area as an ordinary placement and clear previous Focus/Restore history. Diagonals and three corners are invalid. Cells `2`, `4`, `5`, `6`, and `8` remain configurable because thirds mode uses them, but quarters mode ignores and swallows those keys. An active quarters gesture with no recognized selection is a silent no-op.
 
 Padding is in macOS points, applied to every edge after shared grid boundaries are calculated. Padding 2 puts adjacent managed windows 4 points apart. Negative or geometry-collapsing padding is rejected.
 

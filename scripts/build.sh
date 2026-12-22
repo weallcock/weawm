@@ -13,10 +13,18 @@ binary_path="$(swift build "$@" --show-bin-path)/WeaWM"
 app_dir="$repo_dir/build/WeaWM.app"
 if [[ "$app_dir" != "$repo_dir/build/WeaWM.app" ]]; then echo "Refusing unsafe build path: $app_dir" >&2; exit 1; fi
 /bin/rm -rf "$app_dir"
-mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources/Documentation"
-cp "$binary_path" "$app_dir/Contents/MacOS/WeaWM"
-cp "$repo_dir/Resources/Info.plist" "$app_dir/Contents/Info.plist"
-cp "$repo_dir/README.md" "$repo_dir/LICENSE" "$repo_dir/docs/"*.md "$app_dir/Contents/Resources/Documentation/"
+documentation="$app_dir/Contents/Resources/Documentation"
+mkdir -p "$app_dir/Contents/MacOS" "$documentation/docs" "$documentation/images"
+cp -X "$binary_path" "$app_dir/Contents/MacOS/WeaWM"
+cp -X "$repo_dir/Resources/Info.plist" "$app_dir/Contents/Info.plist"
+cp -X README.md LICENSE "$documentation/"
+# Preserve local documentation links. Source and script links point to the
+# public repository so the app does not need to ship development tools.
+for page in docs/*.md; do
+    sed -E 's@\]\(\.\./(Sources|scripts)/@](https://github.com/weallcock/weawm/blob/main/\1/@g' "$page" > "$documentation/$page"
+done
+# Include only screenshots used by the README.
+cp -X images/{MenuShowingOverlayControl,OverlayWithCallouts,TransientNonModalDialogErrorMessage,Quarters1Selected,InvalidThirds179}.png "$documentation/images/"
 identity="${WEAWM_CODESIGN_IDENTITY:-WeaWM Local Code Signing}"
 if ! security find-identity -v -p codesigning | grep -Fq "\"$identity\""; then
     cat >&2 <<EOF

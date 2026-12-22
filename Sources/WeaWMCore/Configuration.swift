@@ -1,7 +1,7 @@
 import Foundation
 
 public struct AppConfiguration: Equatable, Sendable {
-    public var halfModifiers: Set<PhysicalModifier>
+    public var quartersModifiers: Set<PhysicalModifier>
     public var thirdsModifiers: Set<PhysicalModifier>
     public var cancelKey: PhysicalKey
     public var keypad: KeyMapping
@@ -12,7 +12,7 @@ public struct AppConfiguration: Equatable, Sendable {
     public static let defaultCellsKeypad = Dictionary(uniqueKeysWithValues: (1...9).map { ($0, PhysicalKey(rawValue: "keypad\($0)")!) })
     public static let defaultCellsCompact = Dictionary(uniqueKeysWithValues: (1...9).map { ($0, PhysicalKey(rawValue: "digit\($0)")!) })
     public static let `default` = AppConfiguration(
-        halfModifiers: [.leftCommand, .leftOption], thirdsModifiers: [.leftCommand, .leftControl], cancelKey: .rightCommand,
+        quartersModifiers: [.leftCommand, .leftOption], thirdsModifiers: [.leftCommand, .leftControl], cancelKey: .rightCommand,
         keypad: .init(cells: defaultCellsKeypad, focusSize: .keypad0),
         compact: .init(cells: defaultCellsCompact, focusSize: .digit0), padding: 2, overlayEnabled: true, hudEnabled: true)
     public static let defaultTOML = """
@@ -22,7 +22,7 @@ public struct AppConfiguration: Equatable, Sendable {
     hud_enabled = true
     cancel_key = "rightCommand"
 
-    [half]
+    [quarters]
     modifiers = ["leftCommand", "leftOption"]
 
     [thirds]
@@ -68,7 +68,12 @@ public enum ConfigurationParser {
             let uncommented = raw.firstIndex(of: "#").map { raw[..<$0] } ?? raw[raw.startIndex...]
             let line = uncommented.trimmingCharacters(in: .whitespaces)
             if line.isEmpty { continue }
-            if line.hasPrefix("[") && line.hasSuffix("]") { section = String(line.dropFirst().dropLast()); continue }
+            if line.hasPrefix("[") && line.hasSuffix("]") {
+                section = String(line.dropFirst().dropLast())
+                // Accept configurations generated before the mode was renamed.
+                if section == "half" { section = "quarters" }
+                continue
+            }
             guard let equals = line.firstIndex(of: "=") else { throw ConfigError("Expected key = value.", line: lineNumber) }
             let key = line[..<equals].trimmingCharacters(in: .whitespaces), value = line[line.index(after: equals)...].trimmingCharacters(in: .whitespaces)
             let path = section.isEmpty ? key : "\(section).\(key)"
@@ -97,10 +102,10 @@ public enum ConfigurationParser {
             return .init(cells: cells, focusSize: focus)
         }
         let (paddingText, paddingLine) = try raw("padding"); guard let padding = Double(paddingText), padding >= 0 else { throw ConfigError("Padding must be a nonnegative number.", line: paddingLine) }
-        let cancel = try key("cancel_key"), half = try modifiers("half.modifiers"), thirds = try modifiers("thirds.modifiers")
-        if cancel == .rightCommand && (half.contains(.command) || thirds.contains(.command) || half.contains(.rightCommand) || thirds.contains(.rightCommand)) { throw ConfigError("Right Command cancellation conflicts with a generic/right Command activation modifier.") }
-        guard half != thirds else { throw ConfigError("Half and thirds activation chords must differ.") }
-        return .init(halfModifiers: half, thirdsModifiers: thirds, cancelKey: cancel, keypad: try mapping("keypad"), compact: try mapping("compact"), padding: padding, overlayEnabled: try boolean("overlay_enabled"), hudEnabled: try boolean("hud_enabled"))
+        let cancel = try key("cancel_key"), quarters = try modifiers("quarters.modifiers"), thirds = try modifiers("thirds.modifiers")
+        if cancel == .rightCommand && (quarters.contains(.command) || thirds.contains(.command) || quarters.contains(.rightCommand) || thirds.contains(.rightCommand)) { throw ConfigError("Right Command cancellation conflicts with a generic/right Command activation modifier.") }
+        guard quarters != thirds else { throw ConfigError("Quarters and thirds activation chords must differ.") }
+        return .init(quartersModifiers: quarters, thirdsModifiers: thirds, cancelKey: cancel, keypad: try mapping("keypad"), compact: try mapping("compact"), padding: padding, overlayEnabled: try boolean("overlay_enabled"), hudEnabled: try boolean("hud_enabled"))
     }
 }
 

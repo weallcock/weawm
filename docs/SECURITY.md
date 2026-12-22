@@ -16,10 +16,10 @@ build uses only the Swift toolchain and Apple frameworks.
   macOS also uses it to let an app watch keyboard input. WeaWM uses it
   only to move windows and to recognize its own key chords.
 - **Keyboard event tap.** WeaWM watches key presses and modifier keys for the
-  current login session, so it can see every keystroke. It acts only on its
-  configured chords and digits, and it blocks only the keys that are part of a
-  gesture. Everything else passes through unchanged. Key contents are never
-  written to disk or to the system log.
+  current login session, so it can see every keystroke. During an active gesture,
+  WeaWM consumes non-modifier keys, including unrecognized keys, even when the overlay is
+  hidden. Modifier keys pass through. Cancelling a gesture restores normal
+  input. Key contents are never written to disk or to the system log.
 - **Secure Input.** When macOS Secure Input is on (for example in a password
   field), macOS withholds keystrokes from WeaWM, and WeaWM refuses to select
   windows.
@@ -29,20 +29,21 @@ build uses only the Swift toolchain and Apple frameworks.
 
 In normal use WeaWM writes only one file:
 
-| Path | Contents | Permissions |
+| Path | Contents | Permissions at creation |
 | --- | --- | --- |
 | `~/Library/Application Support/WeaWM/` | configuration directory | `0700` |
 | `~/Library/Application Support/WeaWM/config.toml` | key chords and display settings | `0600` |
 
-WeaWM creates the configuration file only if it is missing, and never
-overwrites it. It writes files through a temporary file that it creates
-exclusively, does not follow symbolic links, and flushes to disk before
-renaming the file into place. The app reads its bundled documentation when you
-open it from the menu. It does not read or write any other files.
+WeaWM does not enforce these permissions on existing files or directories.
+It creates the configuration file only if it is missing. It opens a new
+temporary file exclusively with `O_NOFOLLOW`, flushes it to disk, and renames
+it into place without replacing an existing file. The menu opens the bundled
+README in your default Markdown viewer.
 
 The system log (`log show --predicate 'subsystem == "com.allcock.WeaWM"'`)
-records only general events such as event-tap restarts, timing warnings and
-window-capture failures. It never records key contents.
+can include event-tap restarts, timing warnings, window-capture failures,
+process IDs, and requested and actual window positions and sizes. WeaWM
+does not log keystroke contents.
 
 ## Diagnostics and test tools
 
@@ -71,13 +72,15 @@ them by hand.
   signing. To revoke it, delete the "WeaWM Local Code Signing" identity in
   Keychain Access.
 - `scripts/install.sh` builds a release copy, checks its signature, and replaces
-  only `~/Applications/WeaWM.app`. It quits a running WeaWM via AppleScript.
+  `~/Applications/WeaWM.app` by default. Set `WEAWM_INSTALL_DIR` to choose
+  another installation directory. The installer quits a running WeaWM via
+  AppleScript before replacing the bundle.
 - `scripts/uninstall.sh` removes the app bundle. With `--remove-config` it
   also removes the configuration directory. Each script refuses to act on
   unexpected paths.
 
-None of the scripts uses `sudo` or writes outside your home directory, the
-repository and the system temporary directory.
+The scripts do not use `sudo`. The installer needs write access to the
+selected installation directory.
 
 ## Reporting a vulnerability
 

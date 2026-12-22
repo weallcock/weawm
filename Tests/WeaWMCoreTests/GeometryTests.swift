@@ -31,7 +31,7 @@ final class GeometryTests: XCTestCase {
     func testAllThirdCells() throws {
         for digit in 1...9 { let c = GridCell.keypad(digit)!; let r = try GridGeometry.region(in: frame, columns: 3, rows: 3, cells: [c], padding: 0); XCTAssertEqual(r.size.height, 300); XCTAssertGreaterThan(r.size.width, 332) }
     }
-    func testStickyHalfRegionsAndVerticalOrientation() throws {
+    func testStickyQuartersRegionsAndVerticalOrientation() throws {
         let expected: [Set<Int>: WMRect] = [
             [7]: .init(x: 0, y: 0, width: 500, height: 450), [9]: .init(x: 500, y: 0, width: 500, height: 450),
             [1]: .init(x: 0, y: 450, width: 500, height: 450), [3]: .init(x: 500, y: 450, width: 500, height: 450),
@@ -39,14 +39,14 @@ final class GeometryTests: XCTestCase {
             [7, 1]: .init(x: 0, y: 0, width: 500, height: 900), [9, 3]: .init(x: 500, y: 0, width: 500, height: 900)
         ]
         for (digits, region) in expected {
-            guard case .placement(let cells) = HalfMode.resolve(Set(digits.map(LayoutOperation.cell))) else { return XCTFail("Expected valid half selection") }
+            guard case .placement(let cells) = QuartersMode.resolve(Set(digits.map(LayoutOperation.cell))) else { return XCTFail("Expected valid quarters selection") }
             let axCells = GridGeometry.flippedRows(cells, rows: 2)
             XCTAssertEqual(try GridGeometry.region(in: frame, columns: 2, rows: 2, cells: axCells, padding: 0), region)
         }
     }
     func testMultiCellAndOrigins() throws { let r = try GridGeometry.region(in: WMRect(x: -1200, y: 900, width: 1000, height: 901), columns: 3, rows: 3, cells: [.init(column:0,row:0),.init(column:1,row:0),.init(column:0,row:1),.init(column:1,row:1)], padding: 0); XCTAssertEqual(r, WMRect(x:-1200,y:900,width:667,height:601)) }
     func testCoordinateConversionRoundTripForDisplaysAroundPrimary() { for rect in [WMRect(x:0,y:0,width:1000,height:800), WMRect(x:-900,y:0,width:900,height:700), WMRect(x:0,y:800,width:900,height:600), WMRect(x:0,y:-700,width:900,height:700)] { XCTAssertEqual(GridGeometry.accessibilityToAppKit(GridGeometry.appKitToAccessibility(rect, primaryScreenTop: 800), primaryScreenTop: 800), rect) } }
-    func testKeypadRowsFlipForAccessibilityCoordinates() { XCTAssertEqual(GridGeometry.flippedRows([GridCell.keypad(1)!], rows: 3), [.init(column: 0, row: 2)]); XCTAssertEqual(GridGeometry.flippedRows([GridCell.keypad(7)!], rows: 3), [.init(column: 0, row: 0)]); XCTAssertEqual(GridGeometry.flippedRows([GridCell.half(1)!], rows: 2), [.init(column: 0, row: 1)]); XCTAssertEqual(GridGeometry.flippedRows([GridCell.half(7)!], rows: 2), [.init(column: 0, row: 0)]) }
+    func testKeypadRowsFlipForAccessibilityCoordinates() { XCTAssertEqual(GridGeometry.flippedRows([GridCell.keypad(1)!], rows: 3), [.init(column: 0, row: 2)]); XCTAssertEqual(GridGeometry.flippedRows([GridCell.keypad(7)!], rows: 3), [.init(column: 0, row: 0)]); XCTAssertEqual(GridGeometry.flippedRows([GridCell.quarters(1)!], rows: 2), [.init(column: 0, row: 1)]); XCTAssertEqual(GridGeometry.flippedRows([GridCell.quarters(7)!], rows: 2), [.init(column: 0, row: 0)]) }
     func testPaddingAndAdjacentGap() throws { for p in [0.0,1,2] { let l = try GridGeometry.region(in: frame, columns: 2, rows: 2, cells: [.init(column:0,row:0)], padding:p), r = try GridGeometry.region(in: frame, columns:2,rows:2,cells:[.init(column:1,row:0)],padding:p); XCTAssertEqual(r.minX-l.maxX, 2*p) } }
     func testPaddingFailures() { XCTAssertThrowsError(try frame.inset(-1)); XCTAssertThrowsError(try GridGeometry.region(in: WMRect(x:0,y:0,width:4,height:4), columns:2,rows:2,cells:[.init(column:0,row:0)],padding:1)) }
     func testVisibleFrameIsUsedAsSupplied() throws { let visible = WMRect(x:0,y:25,width:1000,height:735); let r = try GridGeometry.region(in:visible,columns:2,rows:2,cells:[.init(column:0,row:0)],padding:0); XCTAssertEqual(r.minY,25); XCTAssertEqual(r.size.height,368) }

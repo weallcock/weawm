@@ -63,7 +63,7 @@ final class OverlayView: NSView {
         let footer: CGFloat = layout.showsFocusLegend ? 54 : 0
         let grid = CGRect(x: 0, y: footer, width: bounds.width, height: bounds.height - footer)
         for digit in layout.digits.sorted() {
-            let cell = config.mode == .half ? GridCell.half(digit) : GridCell.keypad(digit)
+            let cell = config.mode == .quarters ? GridCell.quarters(digit) : GridCell.keypad(digit)
             guard let cell else { continue }
             let width = grid.width / CGFloat(layout.columns), height = grid.height / CGFloat(layout.rows)
             let rect = CGRect(x: CGFloat(cell.column) * width, y: grid.minY + CGFloat(cell.row) * height, width: width, height: height)
@@ -131,7 +131,7 @@ final class OverlayView: NSView {
             }
         }
         let rectangles = selection.compactMap { cellRects[$0] }
-        outline.isHidden = configuration.mode != .half || rectangles.count < 2
+        outline.isHidden = configuration.mode != .quarters || rectangles.count < 2
         if !outline.isHidden, let first = rectangles.first {
             let rect = rectangles.dropFirst().reduce(first) { $0.union($1) }.insetBy(dx: 3, dy: 3)
             outline.path = CGPath(rect: rect, transform: nil)

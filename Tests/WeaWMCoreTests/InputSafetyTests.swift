@@ -4,7 +4,7 @@ import XCTest
 final class InputSafetyTests: XCTestCase {
     let chord: Set<PhysicalModifier> = [.leftCommand, .leftOption]
     func coordinator() -> InputSafetyCoordinator {
-        .init(machine: .init(halfChord: chord, thirdsChord: [.leftCommand, .leftControl], cancel: .rightCommand,
+        .init(machine: .init(quartersChord: chord, thirdsChord: [.leftCommand, .leftControl], cancel: .rightCommand,
             keypad: .init(cells: AppConfiguration.defaultCellsKeypad, focusSize: .keypad0),
             compact: .init(cells: AppConfiguration.defaultCellsCompact, focusSize: .digit0)))
     }
@@ -30,13 +30,13 @@ final class InputSafetyTests: XCTestCase {
         XCTAssertTrue(input.tapHealthy)
         XCTAssertNil(input.machine.active)
         XCTAssertFalse(input.targetReady)
-        XCTAssertEqual(activate(&input).effects, [.showOverlay(.half)])
+        XCTAssertEqual(activate(&input).effects, [.showOverlay(.quarters)])
         _ = input.handle(.keyDown(.digit9), authorized: true, tapIsHealthy: true,
                          captureTarget: { _ in true }, targetIsValid: { true })
         let committed = input.handle(.flags([]), authorized: true, tapIsHealthy: true,
                                      captureTarget: { _ in true }, targetIsValid: { true })
-        XCTAssertTrue(committed.effects.contains(.commit(.half, [.cell(9)])))
-        XCTAssertFalse(committed.effects.contains(.commit(.half, [.cell(1)])))
+        XCTAssertTrue(committed.effects.contains(.commit(.quarters, [.cell(9)])))
+        XCTAssertFalse(committed.effects.contains(.commit(.quarters, [.cell(1)])))
     }
 
     func testSecureInputBlocksActivationWithoutCapturingTarget() {
@@ -47,7 +47,7 @@ final class InputSafetyTests: XCTestCase {
         XCTAssertTrue(result.effects.contains(.notice(.secureInputEnabled)))
         XCTAssertNil(input.machine.active)
         XCTAssertFalse(input.targetReady)
-        XCTAssertEqual(activate(&input).effects, [.showOverlay(.half)])
+        XCTAssertEqual(activate(&input).effects, [.showOverlay(.quarters)])
     }
 
     func testSecureInputDuringSelectionDiscardsPendingCommit() {

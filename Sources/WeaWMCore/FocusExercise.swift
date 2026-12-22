@@ -9,7 +9,7 @@ public struct FocusExercise: Sendable {
     public let scenario: FocusScenario
     public var name: String { "focus:\(mode.rawValue):\(mapping.rawValue):\(scenario.rawValue)" }
     public static func all(windowCount: Int) -> [Self] {
-        [LayoutMode.half, .thirds].flatMap { mode in
+        [LayoutMode.quarters, .thirds].flatMap { mode in
             TestKeyboardMapping.allCases.flatMap { mapping in
                 FocusScenario.allCases.filter { windowCount >= 2 || !$0.requiresSecondWindow }.map {
                     Self(mode: mode, mapping: mapping, scenario: $0)

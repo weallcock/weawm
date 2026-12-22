@@ -62,7 +62,7 @@ final class StateTests: XCTestCase {
     func testEveryCornerFocusesAndRestoresItsExactFrame() throws {
         let usable = WMRect(x: -1000, y: 100, width: 1200, height: 800), focused = try usable.inset(2), id = WindowID(pid: 42, token: 7)
         for digit in [1, 3, 7, 9] {
-            guard case .placement(let cells) = HalfMode.resolve([.cell(digit)]) else { return XCTFail("Expected corner \(digit)") }
+            guard case .placement(let cells) = QuartersMode.resolve([.cell(digit)]) else { return XCTFail("Expected corner \(digit)") }
             let corner = try GridGeometry.region(in: usable, columns: 2, rows: 2, cells: GridGeometry.flippedRows(cells, rows: 2), padding: 2)
             var state = WindowStateStore()
             let expand = state.preparedFocusAction(for: id, currentFrame: corner, displayID: 1)
