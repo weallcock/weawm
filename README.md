@@ -1,46 +1,76 @@
-# WeaWM
+# weawm - William E Allcock Window Manager
 
-WeaWM is a lightweight native macOS menu-bar window manager. It treats the keypad—or the number row on a compact keyboard—as a map of the focused window's current monitor. It uses Accessibility APIs to resize any movable application window and never invokes macOS native full screen.
+WeaWM is a personal project born out of two ideas:
+ - The numeric keypad can be used as a model of the screen to place windows (`1` = lower left corner)
+ - weawm gestures MUST be cancelable to avoid conflicts with other apps.  For example, the default activation chord for thirds placement is `Left Command + Left Control`.  The standard MacOS command for taking a screen shot to the clipboard is `Command + Control + Shift + 4` which would conflict.  However, by default, `Right Command` cancels any active weawm gesture, so `Left Command + Left Control` will activate the overlay, `Right Command` will cancel it, and then you can complete the screen shot.  Quarters mode (`Left Command + Left Alt`) would also conflict with Force Quit which is `Left Command + Left Alt + Esc`.
+
+# caveat downloador
+Downloader be aware: This code is 100% AI generated.  I do not know the swift programming language and I do not know MacOS UI or Accessability APIs.  There has been zero human review of this code.  It has been tested through daily use and 100s of thousands of automated gestures in overnight random testing. See [SECURITY](docs/SECURITY.md) for a discussion of security aspects, which are minimal.
+
+# Overview
+weawm is a lightweight native macOS only menu-bar window manager. It uses Accessibility APIs to resize any movable application window.  For full screen it does not invoke macOS native full screen, it resizes it in the current space (virtual desktop), so windows consume the entire screen but stay in the same space.
+
+## Default Activation Chords
+
+ - `Left Command + Left Option` - Quarters mode: `1` moves and resizes the window to the lower left quarter of the screen, `3` the lower right and so on.  Keys are sticky and additive.  `1` followed by `3` within the same gesture selects the lower half of the screen.
+ - `Left Command + Left Control` - Thirds mode: `1` moves and resizes the window to the lower left third of the screen, `3` the lower right and so on.  Keys are sticky and additive.  `1 2 3` within the same gesture selects the lower third of the screen.
+ - In both quarters and thirds mode, `0` expands the screen to cover the entire screen.  `0` again returns it to its previous size and position.  The previous position is recorded with the window, so you can make gestures on other windows and then come back and return it to its previous size and position.  Manually resizing a window expanded with `0` clears its previous position data.
+ - `Right Command` cancels the gesture and keys are passed through to other apps.
+ - Pressing an activation chord and then releasing without pressing a number does nothing.
 
 ## Gestures
 
-Hold the activation chord, press one or more mapped keys, then release **all** activation modifiers to commit. The target window is captured before the overlay appears and cannot change during the gesture. Unrecognized nonmodifier keys are consumed while the overlay is visible. Right Command immediately cancels and temporarily bypasses WeaWM: all input passes through until every key and modifier has been released.
+A gesture is an activation chord followed by numeric keys.  Hold the activation chord, press one or more mapped keys, then release **all** keys to commit. The target window is captured before the overlay appears and cannot change during the gesture. Unrecognized non-modifier keys are consumed and ignored while the overlay is visible. Right Command immediately cancels and temporarily bypasses weawm and all input passes through until every key and modifier has been released.
 
-Global input handling is fail-open. WeaWM checks current Accessibility authorization, event-tap health, and a movable focused target before arming a gesture; the activation modifier event itself always passes through. If permission, the target, the event tap, or internal gesture handling becomes uncertain, WeaWM abandons the gesture, removes its overlay, releases the target, and passes keyboard input through. Modifier events are never suppressed. If macOS disables the event tap, partial gesture state is discarded before a safe re-enable is attempted.
+weawm is designed to stay out of your way if something goes wrong. Before starting a gesture, it checks that it has the necessary macOS permissions, can detect keyboard input, and has a window it can move. If any of these conditions change or an unexpected error occurs, weawm cancels the gesture, removes any on-screen indicators, and lets your keyboard work normally. Modifier keys such as Shift, Control, Option, and Command always work as usual. If macOS interrupts keyboard monitoring, weawm automatically attempts to restore it without resuming an unfinished gesture. All gesture key combinations can be customized in the configuration file.
 
-Default half mode is Left Command + Left Option. Its corner keys are sticky and form a conceptual 2×2 grid:
+## The Overlay
+The transparent overlay is "realtime help" and shows a 2×2 grid in quarters mode and a 3x3 grid in thirds mode.  Both keypad (`keypad1`…`keypad9`) and MacBook number-row (`digit1`…`digit9`) input are supported. The overlay shows both configured physical keys for each conceptual cell. It shows Focus / Restore, and cancellation help as well. The overlay can be disabled from the menu by tapping the weawm icon on the menu bar.  Errors use a transient nonmodal HUD.  These can be easy to miss, so if things are not functioning as expected look for these in the top center of the screen.  See [Messages and troubleshooting](docs/MESSAGES.md) for more information.
 
-```text
-7 | 9
-1 | 3
 
-0  Focus / Restore
-```
+<p align="center">
+  <img src="./images/MenuShowingOverlayControl.png" width="32%">
+  <img src="./images/OverlayWithCallouts.png" width="32%">
+  <img src="./images/TransientNonModalDialogErrorMessage.png" width="32%">
+</p>
 
-A single corner selects that quarter. Adjacent pairs select a half: `7 9` upper, `1 3` lower, `7 1` left, and `9 3` right. Order is irrelevant and duplicate presses have no effect. All four corners fill the padded usable screen area as an ordinary placement, clearing any previous Focus/Restore history. Diagonals, any three corners, and `0` combined with a corner are invalid. Use `0` alone to toggle focus size. Keys `2`, `4`, `5`, `6`, and `8` are ignored and swallowed during an active half-mode gesture; if no recognized key is selected, releasing the chord silently does nothing.
+# Examples
 
-Default thirds mode is Left Command + Left Control. Keys are sticky and additive:
+## Quarters Mode
+Default quarter mode is Left Command + Left Option. Keys are sticky and additive.  They form a conceptual 2×2 grid. Pressing a valid numeric key selects the corresponding region and the overlay highlights that region in blue.  Adjacent pairs select a half: `7 9` upper, `1 3` lower, `7 1` left, and `3 9` right. Order is irrelevant and duplicate presses have no effect.  All four corners fill the padded usable screen area as an ordinary placement, clearing any previous Focus/Restore history.  Using `0` is much faster / easier and allows you to return the window to its previous size and is recommended.
 
-```text
-7 | 8 | 9
-4 | 5 | 6
-1 | 2 | 3
-```
+Keys `2`, `4`, `5`, `6`, and `8` are ignored and swallowed during an active quarters-mode gesture; if no recognized key is selected, releasing the chord silently does nothing.
 
-The cells must form one filled rectangle. `7 8 9` selects the top third; `1 2 4 5` selects the bottom-left two thirds; `1 3` is rejected. Duplicate presses have no effect.
+Diagonals, any three corners, and `0` combined with a corner are invalid. The invalid regioins will highlight in red.  Note that you may get an invalid (red) indication temporarily until you complete your selection.  For instance in thirds, as you strike keys `1` would show blue, `4` would show blue, `5` would then turn red, but `2` would then turn it blue again.
 
-In either layout mode, `0` Focus / Restore saves the exact frame, expands to the padded usable frame, and restores on the next toggle. Manual changes during focus size do not replace its saved frame. Ordinary placements clear focus state.
+## Thirds Mode
+Default thirds mode is Left Command + Left Control. Keys are sticky and additive.  They form a conceptual 3x3 grid:
 
-The transparent, nonactivating overlay shows a dedicated 2×2 corner grid in half mode, including combined selections, invalidity, pending Focus / Restore, and cancellation. The thirds overlay remains a 3×3 grid. The overlay can be disabled. Errors use a transient nonmodal HUD.
+(./Screenshot\ 2026-08-23\ at\ 18.00.25.png)
 
-Both keypad (`keypad1`…`keypad9`) and MacBook number-row (`digit1`…`digit9`) input are supported. The overlay shows both configured physical keys for each conceptual cell. See [Configuration](docs/CONFIGURATION.md).
+The cells must form one filled rectangle. In thirds mode, `7 8 9` selects the top third; `1 2 4 5` selects the bottom-left two thirds; `1 3` is rejected. Duplicate presses have no effect.
 
-## Privacy and limits
+<p align="center">
+  <img src="./images/Quarters1Selected.png" width="49%">
+  <img src="./images/InvalidThirds179.png" width="49%">
+</p>
 
-WeaWM has no telemetry and makes no network requests. It does not log typed keys, titles, or document data. Version 0.1 does not provide monitor/Space movement, animations, native full-screen control, or persistent window state. Stage Manager is best effort. Some applications constrain accessible frames. Shortcut conflicts outside WeaWM cannot be exhaustively detected.
+In either layout mode, `0` Focus / Restore saves the exact frame, expands to the padded usable frame, and restores on the next toggle. Manual changes during focus size do not replace its saved frame. Manually resizing the window clears focus state.
 
-WeaWM is a personal project provided as-is, without support, maintenance, compatibility, or response-time commitments. See the [MIT License](LICENSE) for the warranty and liability terms.
+## Limits
 
-See [Installation](docs/INSTALL.md), [Architecture](docs/ARCHITECTURE.md), [Testing](docs/TESTING.md), [Debugging](docs/DEBUGGING.md), and the [Manual Test Plan](docs/MANUAL_TEST_PLAN.md).
+Version 0.1 does not provide monitor/Space movement, animations, native full-screen control, or persistent window state. Stage Manager is best effort. Some applications constrain accessible frames. Shortcut conflicts outside weawm cannot be exhaustively detected.
+
+weawm is a personal project provided as-is, without support, maintenance, compatibility, or response-time commitments. See the [MIT License](LICENSE) for the warranty and liability terms.
+
+For more information please see:
+ - [Security](docs/SECURITY.md)
+ - [Configuration](docs/CONFIGURATION.md)
+ - [Installation](docs/INSTALL.md)
+ - [Architecture](docs/ARCHITECTURE.md)
+ - [Testing](docs/TESTING.md)
+ - [Debugging](docs/DEBUGGING.md)
+ - [Messages and troubleshooting](docs/MESSAGES.md)
+ - [Manual Test Plan](docs/MANUAL_TEST_PLAN.md)
 
 Development status and remaining publication work: [Release TODO](docs/RELEASE_TODO.md).
